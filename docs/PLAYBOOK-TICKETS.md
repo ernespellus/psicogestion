@@ -188,11 +188,15 @@ Excepción documentada: paquete de gestoría (PSI-44), que no lleva datos clíni
 - **Trampas:** "hoy" siempre como parámetro de la función pura (testeable); el re-test copia instrumentos, NO resultados; `buildRetestEvaluation` opera en UTC sobre el `YYYY-MM-DD` para no desviarse por zona horaria.
 - **Verificar:** hecho — 11 tests nuevos (vencida ayer/hoy/futura/pasado, orden con mezcla, +4/8/12 semanas cruzando mes y año, sin copiar resultados ni id); 102 tests verdes, `tsc --noEmit` limpio, `npm run build` OK. **Pendiente:** recorrido visual en navegador (sin herramienta de automatización en este entorno).
 
-### PSI-20 — Placeholder `{{evaluaciones}}` en informes
-- **Archivos:** 1) `src/utils/evaluations.ts` (+test: función que genera la tabla HTML/texto) · 2) `ReportGenerator.tsx` y `TipTapReportEditor.tsx` (buscar cómo se sustituyen `{{adherencia}}` / `{{notas_sesiones}}` y calcar).
-- **Pasos:** `renderEvaluationsPlaceholder(patient)` → tabla instrumento/fecha/puntuación/severidad + fila delta primera-vs-última aplicación por instrumento. Registrar el placeholder junto a los existentes en ambos editores.
-- **Trampas:** sin evaluaciones estructuradas → devolver "Sin evaluaciones registradas" (nunca romper la generación); usar solo `results` (PSI-17), no el texto libre.
-- **Verificar:** plantilla con el placeholder genera la tabla; paciente sin datos genera el texto neutro.
+### PSI-20 — Placeholder `{{evaluaciones}}` en informes · ✅ HECHO (2026-07-12)
+- **Implementación:** `summarizeEvaluationsByInstrument(patient)` + 
+  `renderEvaluationsPlaceholder(patient)` (texto) + `renderEvaluationsPlaceholderHtml(patient)` 
+  (tabla HTML) en `src/utils/evaluations.ts` con 8 tests (110 total verdes, `tsc --noEmit` limpio).
+- **Integración:** placeholder registrado en `ReportGenerator.tsx:PLACEHOLDERS` y 
+  `TipTapReportEditor.tsx:VARIABLES`, idéntico al patrón de `{{adherencia}}`/`{{notas_sesiones}}`.
+- **Resultado:** tabla instrumento/fecha/puntuación/severidad + delta 1ª-última aplicación; 
+  sin `results` estructurados → "Sin evaluaciones registradas" (nunca rompe).
+- **Verificación:** 3/3 criterios aceptación PASA (automática); pendiente recorrido visual en navegador.
 
 ### PSI-21 — Motor de flujos de decisión clínica
 - **Archivos:** 1) `src/utils/decisionFlows.ts` (tipos + motor + flujos iniciales, +test) · 2) componente asistente en `src/features/evaluaciones/` (estrena la estructura de ARQUITECTURA.md §7) · 3) entrada desde la ficha del paciente.

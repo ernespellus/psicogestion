@@ -9,7 +9,9 @@ Estado a 2026-07-10. Ver contexto de arquitectura en `CLAUDE.md` y `supabase/REA
 
 Leyenda — Prioridad: 🔴 alta · 🟠 media · 🟢 baja · Esfuerzo: S/M/L.
 
-> **Próxima sesión:** bloque de Evaluaciones Clínicas y Baremos (PSI-16 → PSI-20, en ese orden).
+> **Bloque actual:** Evaluaciones Clínicas y Baremos (PSI-16 → PSI-20) ✅ CERRADO (2026-07-12).
+> **Próximas sesiones:** Apoyo a decisión clínica (PSI-21+), Facturación legal (PSI-40/41),
+> Portal paciente (PSI-25), Eficiencia consulta (PSI-29) — ver "Siguiente paso sugerido" en `docs/state.md`.
 
 ---
 
@@ -150,15 +152,15 @@ y validación de diagnósticos; las evaluaciones antiguas (solo texto) se siguen
 verdes); `tsc --noEmit` limpio; verificación visual en navegador pendiente (sin
 herramienta de automatización en el entorno de implementación).
 
-## 🟢 PSI-20 — Placeholder `{{evaluaciones}}` en informes · Esfuerzo: S · PENDIENTE
-**Depende de: PSI-17.**
-- Nuevo placeholder en plantillas (`ReportGenerator.tsx`, `TipTapReportEditor.tsx`,
-  junto a `{{adherencia}}`/`{{notas_sesiones}}`): tabla con instrumento, fecha,
-  puntuación, severidad y **delta pre/post** (primera vs última aplicación).
-- Especialmente útil en informes de **prórroga** (justificación objetiva de continuidad).
-
-**Aceptación:** una plantilla con `{{evaluaciones}}` genera la tabla; sin evaluaciones
-estructuradas → "Sin evaluaciones registradas" (no rompe el informe).
+## ✅ PSI-20 — Placeholder `{{evaluaciones}}` en informes · HECHO (2026-07-12)
+- Funciones `summarizeEvaluationsByInstrument` + `renderEvaluationsPlaceholder` (texto)
+  + `renderEvaluationsPlaceholderHtml` (tabla HTML) en `src/utils/evaluations.ts` con
+  8 tests nuevos (110 en total verdes).
+- Placeholder registrado en `ReportGenerator.tsx` (PLACEHOLDERS/fillTemplate) y
+  `TipTapReportEditor.tsx` (VARIABLES/handleReplaceVariables).
+- Sin evaluaciones estructuradas (PSI-17) → "Sin evaluaciones registradas"; nunca rompe.
+- Verificación independiente: 3/3 criterios PASA; verificación manual pendiente
+  (recorrido visual en navegador).
 
 ---
 
