@@ -239,4 +239,43 @@ crear usuario, firmar DPA). Revisión de retención (no destructiva):
 
 ---
 
-*Actualizado: 2026-06-30 | Arquitectura real: React 19 + Express + Supabase (RLS) offline-first.*
+## Constitución de agentes (fábrica de tickets)
+
+Sistema multiagente montado 2026-07-12 (skill `/fabrica`): orquestador + `arquitecto`,
+`implementador`, `verificador`, `revisor`, `documentalista`. Pipeline por ticket:
+SELECCIÓN → DISEÑO (solo `modelo: opus`) → IMPLEMENTACIÓN (worktree) → VERIFICACIÓN →
+REVISIÓN → INTEGRACIÓN + MEMORIA. Uso: `/fabrica PSI-NN` o `/fabrica fase N` (ver `PLAN.md`).
+
+**Mapa de memoria** (bus entre agentes — nada se re-explica por chat):
+- `docs/state.md` — estado vivo: leer SIEMPRE antes de tocar código; el documentalista
+  lo actualiza al cerrar cada ticket.
+- `docs/ARQUITECTURA.md` y `docs/DECISIONES.md` son las fuentes reales de arquitectura
+  y ADRs (`docs/architecture.md` y `docs/decisions.md` son solo redirecciones).
+- `TICKETS.md` (qué) + `docs/PLAYBOOK-TICKETS.md` (cómo) → al ejecutar un ticket se
+  materializa en `tickets/PSI-NN.md` desde `tickets/_plantilla.md`.
+
+**Reglas (todos los agentes):**
+1. **Nunca inventar** APIs, columnas, tipos ni comportamientos — verificar leyendo
+   (`src/types.ts`, `supabase/schema.sql`, el código gemelo del playbook) antes de afirmar.
+2. **El ticket es el contrato**: nada fuera de su alcance; lo descubierto de más se anota
+   en `docs/state.md`, no se implementa.
+3. Nada está "hecho" sin pasar sus **criterios de aceptación con evidencia** (comando,
+   test o interacción real). `npm run lint` y `npm test` en verde siempre.
+4. Leer `docs/state.md` antes de tocar código; actualizar la memoria al terminar.
+5. **Contexto mínimo por subagente**: id del ticket + punteros a docs, nunca la
+   conversación entera.
+6. **Invariantes del dominio (datos de salud, RGPD):**
+   - Nunca borrar datos de pacientes: baja lógica o anonimización; la retención solo avisa.
+   - Notas clínicas (Art. 9 RGPD) jamás en logs, mensajes de error, commits ni salidas de
+     agentes en claro.
+   - Cálculos deterministas (correcciones psicométricas, facturación, fechas de retención)
+     nunca los hace el LLM: siempre código en `src/utils/`.
+   - Toda exportación con datos de paciente sale protegida con contraseña (regla 7 de negocio).
+   - IA externa (Gemini) solo con `aiProcessingConsent` y vía backend autenticado.
+
+**Escalado al usuario** (parar y preguntar): credenciales/servicios externos, gate fallido
+2 veces, ticket ambiguo o que contradice `DECISIONES.md`, acciones destructivas o con coste.
+
+---
+
+*Actualizado: 2026-07-12 | Arquitectura real: React 19 + Express + Supabase (RLS) offline-first | Fábrica multiagente activa.*
