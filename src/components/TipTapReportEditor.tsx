@@ -37,6 +37,7 @@ import {
   Download
 } from "lucide-react";
 import { localDB } from "../utils/localDB";
+import { renderEvaluationsPlaceholderHtml } from "../utils/evaluations";
 import { Patient, ClinicalReport } from "../types";
 import { createProtectedPdf, deriveExportPassword, exportPasswordHint } from "../utils/protectedExport";
 
@@ -173,6 +174,7 @@ const VARIABLES = [
   { tag: "{{email}}", label: "Email", desc: "Correo electrónico" },
   { tag: "{{adherencia}}", label: "Adherencia", desc: "Nivel de adherencia terapéutica" },
   { tag: "{{motivo_consulta}}", label: "Motivo Consulta", desc: "Motivo de consulta principal" },
+  { tag: "{{evaluaciones}}", label: "Evaluaciones", desc: "Tabla de resultados psicométricos (instrumento, fecha, puntuación, severidad y delta 1ª→última aplicación)" },
   { tag: "{{fecha_actual}}", label: "Fecha Actual", desc: "Fecha del día de hoy" },
 ];
 
@@ -341,6 +343,7 @@ export default function TipTapReportEditor() {
       "{{email}}": patient.email || "N/A",
       "{{adherencia}}": patient.adherence || "Media",
       "{{motivo_consulta}}": patient.customFields?.["Motivo de Consulta"] || "Asistencia psicológica regular",
+      "{{evaluaciones}}": renderEvaluationsPlaceholderHtml(patient.pastEvaluations || []),
       "{{fecha_actual}}": new Date().toLocaleDateString("es-ES"),
     };
 

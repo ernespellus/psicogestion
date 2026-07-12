@@ -169,3 +169,101 @@ export function buildRetestEvaluation(
     status: "pendiente",
   };
 }
+
+/** Fila resumen de un instrumento para el placeholder `{{evaluaciones}}` (PSI-20). */
+export interface EvaluationSummaryRow {
+  instrument: string;
+  firstDate: string;
+  firstScore: number;
+  lastDate: string;
+  lastScore: number;
+  maxScore?: number;
+  severity?: string;
+  /** Puntuación última - primera aplicación del mismo instrumento. */
+  delta: number;
+}
+
+/**
+ * Agrupa por instrumento los resultados ESTRUCTURADOS (`results[]`, PSI-17) de las
+ * evaluaciones "pasado", y calcula el delta primera vs. última aplicación — base del
+ * placeholder `{{evaluaciones}}` de informes (PSI-20). Evaluaciones antiguas sin
+ * `results` (solo texto libre) se ignoran a propósito: el placeholder solo usa datos
+ * estructurados fiables. Orden alfabético por instrumento (salida estable).
+ */
+export function summarizeEvaluationsByInstrument(
+  evaluations: PastEvaluation[],
+): EvaluationSummaryRow[] {
+  const byInstrument = new Map<string, { date: string; rawScore: number; maxScore?: number; severity?: string }[]>();
+
+  evaluations
+    .filter(ev => ev.status === "pasado" && ev.results && ev.results.length > 0)
+    .forEach(ev => {
+      ev.results!.forEach(r => {
+        const points = byInstrument.get(r.instrument) || [];
+        points.push({ date: ev.date, rawScore: r.rawScore, maxScore: r.maxScore, severity: r.severity });
+        byInstrument.set(r.instrument, points);
+      });
+    });
+
+  const rows: EvaluationSummaryRow[] = [];
+  byInstrument.forEach((points, instrument) => {
+    const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    rows.push({
+      instrument,
+      firstDate: first.date,
+      firstScore: first.rawScore,
+      lastDate: last.date,
+      lastScore: last.rawScore,
+      maxScore: last.maxScore,
+      severity: last.severity,
+      delta: last.rawScore - first.rawScore,
+    });
+  });
+
+  return rows.sort((a, b) => a.instrument.localeCompare(b.instrument));
+}
+
+function formatDelta(row: EvaluationSummaryRow): string {
+  if (row.firstDate === row.lastDate) return "Única aplicación";
+  if (row.delta === 0) return "Sin cambios";
+  return `${row.delta > 0 ? "+" : ""}${row.delta} (${row.firstScore} → ${row.lastScore})`;
+}
+
+/**
+ * Placeholder `{{evaluaciones}}` (PSI-20) en texto plano — tabla instrumento/fecha/
+ * puntuación/severidad/delta primera→última aplicación, para plantillas de texto
+ * (`ReportGenerator.tsx`). Sin evaluaciones estructuradas devuelve un texto neutro y
+ * NUNCA lanza (no debe romper la generación del informe).
+ */
+export function renderEvaluationsPlaceholder(evaluations: PastEvaluation[]): string {
+  const rows = summarizeEvaluationsByInstrument(evaluations || []);
+  if (rows.length === 0) return "Sin evaluaciones registradas";
+
+  return rows
+    .map(r => {
+      const scoreLabel = r.maxScore ? `${r.lastScore}/${r.maxScore}` : `${r.lastScore}`;
+      return `• ${r.instrument} — última aplicación ${r.lastDate}${r.severity ? ` — ${r.severity}` : ""} — Puntuación: ${scoreLabel} — Delta 1ª→última: ${formatDelta(r)}`;
+    })
+    .join("\n");
+}
+
+/**
+ * Igual que `renderEvaluationsPlaceholder` pero como tabla HTML — para el editor
+ * enriquecido (`TipTapReportEditor.tsx`), que sustituye placeholders directamente sobre
+ * el HTML del informe.
+ */
+export function renderEvaluationsPlaceholderHtml(evaluations: PastEvaluation[]): string {
+  const rows = summarizeEvaluationsByInstrument(evaluations || []);
+  if (rows.length === 0) return "Sin evaluaciones registradas";
+
+  const body = rows
+    .map(r => {
+      const scoreLabel = r.maxScore ? `${r.lastScore}/${r.maxScore}` : `${r.lastScore}`;
+      return `<tr><td>${r.instrument}</td><td>${r.lastDate}</td><td>${scoreLabel}</td><td>${r.severity || "-"}</td><td>${formatDelta(r)}</td></tr>`;
+    })
+    .join("");
+
+  return `<table><thead><tr><th>Instrumento</th><th>Fecha</th><th>Puntuación</th><th>Severidad</th><th>Delta 1ª→última</th></tr></thead><tbody>${body}</tbody></table>`;
+}

@@ -14,6 +14,9 @@ import {
   isEvaluationOverdue,
   sortPendingEvaluations,
   buildRetestEvaluation,
+  summarizeEvaluationsByInstrument,
+  renderEvaluationsPlaceholder,
+  renderEvaluationsPlaceholderHtml,
   EvaluationFormData,
 } from "./evaluations";
 import { PastEvaluation, PatientDiagnosis } from "../types";
@@ -275,5 +278,96 @@ describe("buildRetestEvaluation (PSI-19)", () => {
   it("el salto de semanas cruza fin de mes y de año sin desviarse", () => {
     const dec = { ...applied, date: "2026-12-15" };
     expect(buildRetestEvaluation(dec, 8).date).toBe("2027-02-09");
+  });
+});
+
+describe("summarizeEvaluationsByInstrument (PSI-20)", () => {
+  const ev = (id: string, date: string, status: PastEvaluation["status"], results?: PastEvaluation["results"]): PastEvaluation => ({
+    id, patientId: "p1", date, status, tests: "", results,
+  });
+
+  it("calcula el delta primera vs. última aplicación por instrumento", () => {
+    const evs = [
+      ev("e1", "2026-05-01", "pasado", [{ instrument: "PHQ-9", rawScore: 18, severity: "Grave", maxScore: 27 }]),
+      ev("e2", "2026-06-01", "pasado", [{ instrument: "PHQ-9", rawScore: 8, severity: "Leve", maxScore: 27 }]),
+    ];
+    const rows = summarizeEvaluationsByInstrument(evs);
+    expect(rows).toEqual([
+      {
+        instrument: "PHQ-9",
+        firstDate: "2026-05-01",
+        firstScore: 18,
+        lastDate: "2026-06-01",
+        lastScore: 8,
+        maxScore: 27,
+        severity: "Leve",
+        delta: -10,
+      },
+    ]);
+  });
+
+  it("ignora evaluaciones pendientes y las que solo tienen texto libre (sin results[])", () => {
+    const evs = [
+      ev("e1", "2026-05-01", "pendiente", [{ instrument: "PHQ-9", rawScore: 18 }]),
+      { id: "e2", patientId: "p1", date: "2026-06-01", status: "pasado" as const, tests: "GAD-7" },
+    ];
+    expect(summarizeEvaluationsByInstrument(evs)).toEqual([]);
+  });
+
+  it("agrupa varios instrumentos y ordena alfabéticamente", () => {
+    const evs = [
+      ev("e1", "2026-05-01", "pasado", [{ instrument: "GAD-7", rawScore: 10 }]),
+      ev("e2", "2026-05-01", "pasado", [{ instrument: "BDI-II", rawScore: 20 }]),
+    ];
+    expect(summarizeEvaluationsByInstrument(evs).map(r => r.instrument)).toEqual(["BDI-II", "GAD-7"]);
+  });
+
+  it("única aplicación => delta 0 y firstDate === lastDate", () => {
+    const evs = [ev("e1", "2026-05-01", "pasado", [{ instrument: "PHQ-9", rawScore: 10 }])];
+    const [row] = summarizeEvaluationsByInstrument(evs);
+    expect(row.delta).toBe(0);
+    expect(row.firstDate).toBe(row.lastDate);
+  });
+});
+
+describe("renderEvaluationsPlaceholder / renderEvaluationsPlaceholderHtml (PSI-20)", () => {
+  const evs: PastEvaluation[] = [
+    {
+      id: "e1", patientId: "p1", date: "2026-05-01", status: "pasado", tests: "",
+      results: [{ instrument: "PHQ-9", rawScore: 18, severity: "Grave", maxScore: 27 }],
+    },
+    {
+      id: "e2", patientId: "p1", date: "2026-06-01", status: "pasado", tests: "",
+      results: [{ instrument: "PHQ-9", rawScore: 8, severity: "Leve", maxScore: 27 }],
+    },
+  ];
+
+  it("sin evaluaciones estructuradas devuelve el texto neutro (nunca rompe el informe)", () => {
+    expect(renderEvaluationsPlaceholder([])).toBe("Sin evaluaciones registradas");
+    expect(renderEvaluationsPlaceholderHtml([])).toBe("Sin evaluaciones registradas");
+  });
+
+  it("con evaluaciones, la versión texto incluye instrumento, puntuación, severidad y delta", () => {
+    const text = renderEvaluationsPlaceholder(evs);
+    expect(text).toContain("PHQ-9");
+    expect(text).toContain("2026-06-01");
+    expect(text).toContain("8/27");
+    expect(text).toContain("Leve");
+    expect(text).toContain("-10 (18 → 8)");
+  });
+
+  it("con evaluaciones, la versión HTML genera una tabla con los mismos datos", () => {
+    const html = renderEvaluationsPlaceholderHtml(evs);
+    expect(html).toContain("<table>");
+    expect(html).toContain("<td>PHQ-9</td>");
+    expect(html).toContain("<td>8/27</td>");
+    expect(html).toContain("-10 (18 → 8)");
+  });
+
+  it("solo con evaluaciones pendientes o sin results[] devuelve el texto neutro", () => {
+    const soloPendientes: PastEvaluation[] = [
+      { id: "e1", patientId: "p1", date: "2026-05-01", status: "pendiente", tests: "PHQ-9" },
+    ];
+    expect(renderEvaluationsPlaceholder(soloPendientes)).toBe("Sin evaluaciones registradas");
   });
 });
