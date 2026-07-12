@@ -1,0 +1,6 @@
+{
+  "name": "Gestión de Psicología Clínica",
+  "description": "Plataforma de gestión sanitaria segura con cifrado de extremo a extremo, agenda de citas, historiales clínicos, facturación, sugerencias predictivas inteligentes y reportes automatizados para psicólogos autónomos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,721 @@
+# Backlog / Tickets — PsicoGestión
+
+Estado a 2026-07-10. Ver contexto de arquitectura en `CLAUDE.md` y `supabase/README.md`.
+
+> **Antes de implementar cualquier ticket pendiente:** leer su plan ejecutable en
+> `docs/PLAYBOOK-TICKETS.md` (archivos en orden, código gemelo a copiar, trampas y
+> verificación) y seguir el protocolo de su §0. Los tickets dicen *qué*; el playbook
+> dice *cómo*.
+
+Leyenda — Prioridad: 🔴 alta · 🟠 media · 🟢 baja · Esfuerzo: S/M/L.
+
+> **Próxima sesión:** bloque de Evaluaciones Clínicas y Baremos (PSI-16 → PSI-20, en ese orden).
+
+---
+
+## ✅ Ya hecho (referencia)
+- Backend Supabase (esquema + RLS), offline-first con sync, retención configurable 5–25 (no destructiva).
+- Consentimiento de notificaciones (no bloquea notas). Exportaciones protegidas (PDF/Excel, contraseña DNI+iniciales).
+- Solapamientos de agenda. Export de ficha completa (PDF+Excel). Auditoría sincronizada. Ciclo de vida paciente (baja/reactivar/anonimizar, sin borrado). Fix modelo Gemini + auth en endpoints IA.
+
+---
+
+## ✅ PSI-1 — Consentimiento para procesamiento con IA · HECHO (2026-06-30)
+- Campos `aiProcessingConsent`/`aiProcessingConsentDate` en `Patient` (types, mappers, `schema.sql` con migración idempotente).
+- `ReportGenerator`: al generar con IA sin consentimiento se abre un modal que explica el envío a Gemini y ofrece **otorgar consentimiento** (auditado) o **usar plantilla 100% local**. Badge de estado de consentimiento en el panel IA.
+- Backend: `/api/gemini/generate-report` rechaza con `403 NO_AI_CONSENT` si no llega `aiConsent: true`.
+
+## ✅ PSI-2 — Recordatorios reales email/WhatsApp · HECHO (pendiente prueba E2E con proveedor)
+- Backend `/api/notify/appointment-reminder`: email vía **Resend** y WhatsApp vía **Twilio** (HTTP real, sin dependencias nuevas). Sin claves configuradas → estado `simulated` (no rompe el modo local).
+- Respeta el consentimiento: sin `notificationConsent` → `blocked_no_consent` y no se envía. Estado real `sent`/`failed` registrado como `SystemNotification`.
+- Frontend: `src/lib/notifications.ts` + botón "Enviar recordatorio" por cita en la agenda. Vars en `.env.example`.
+- ⚠️ Verificación pendiente: configurar cuentas Resend/Twilio reales y confirmar entrega.
+
+## ✅ PSI-3 — UI de login con Supabase Auth · HECHO (2026-06-30)
+- `LoginView` (email/password + alta). App: 1er gate sesión de nube → 2º gate clave maestra. `onAuthStateChange` maneja expiración (bloquea caché local). Botón "Cerrar sesión de nube". Sin Supabase configurado, no se exige login.
+
+## ✅ PSI-4 — Indicador de estado de sincronización · HECHO (2026-06-30)
+- `SyncStatusBadge` en la barra lateral: estados "al día / sincronizando / N sin subir / sin conexión / solo local", refresco en vivo y botón "sincronizar ahora". `sync.ts` expone `isSyncing()`/`isSyncEnabled()`.
+
+## ✅ PSI-5 — Robustez del sync: borrados y conflictos · HECHO (2026-06-30)
+- `reconcileDeletions()` propaga borrados remotos usando un conjunto de "ids conocidos" (`getSyncedIds`), sin tocar datos de ejemplo ni creados offline. Suscripción **realtime** opcional (best-effort) que dispara `syncNow()`. LWW documentado en `sync.ts`.
+
+## ✅ PSI-6 — Revisión de retención en la UI · HECHO (2026-06-30)
+- Sección en el Dashboard que lista pacientes de baja con antigüedad > retención configurada (aprox. local por fecha de alta) y enlaza a su ficha para **anonimizar**. Nunca borra.
+
+## ✅ PSI-7 — Estadísticas del dashboard · HECHO (2026-06-30)
+- Métricas reales desde `localDB`: altas/mes, sesiones/mes, evolución media (1-10), % evolución favorable, ingresos cobrados del mes y distribución por etiquetas clínicas. (Sustituye los valores fijos previos.)
+
+## ✅ PSI-8 — Tests automatizados · HECHO (2026-06-30)
+- Vitest + jsdom. 24 tests verdes: `crypto` (roundtrip/clave errónea), `scheduling` (solapamientos), `protectedExport` (contraseña DNI+iniciales), `localDB`/outbox, `mappers`. Scripts `npm test` / `npm run test:watch`.
+
+## ✅ PSI-9 — Rendimiento: code-splitting · HECHO (2026-06-30)
+- Vistas con `React.lazy`/`Suspense` y `manualChunks` (jsPDF/html2canvas, xlsx-populate, tiptap, mammoth). Bundle inicial de ~2 MB → ~471 kB (134 kB gzip); libs pesadas en chunks aparte cargados bajo demanda.
+
+## ✅ PSI-11 — Rotación de clave maestra · HECHO (2026-06-30)
+- `MasterKeyRotationModal`: verifica la clave actual, deriva una nueva y **re-cifra todas las notas** locales; actualiza salt + verificador y la sesión en memoria. Trigger en el Dashboard. Auditado.
+
+---
+
+## 🟢 PSI-10 — Dividir componentes gigantes · Esfuerzo: M · PENDIENTE
+**Alcance:** trocear `PatientDetailsPage` (~2.4k líneas) y `ReportGenerator` (~1.3k) en subcomponentes/hooks.
+**Aceptación:** sin cambios de comportamiento; archivos más mantenibles.
+**Nota:** refactor puro de alto riesgo (sin cambio funcional). Se deja como tarea independiente para abordarlo con calma y verificación dedicada, en vez de arriesgar regresiones en la ficha clínica.
+
+---
+
+# Bloque: Evaluaciones Clínicas y Baremos (análisis 2026-07-02)
+
+Origen: revisión de `EvaluationWizard.tsx`, `PatientEvaluationsTable.tsx`,
+`PatientDetailsPage.tsx:870-918` (handlers) y `App.tsx:98-113` (panel de tareas).
+Problema estructural: `tests` y `scores` son texto libre → no se puede graficar,
+comparar pre/post ni corregir automáticamente.
+
+## ✅ PSI-16 — Fixes del módulo de evaluaciones · HECHO (2026-07-02)
+- **Pérdida de datos**: lógica extraída a `src/utils/evaluations.ts` (`buildEvaluationSavePayload`,
+  pura y testeada). Al volver una "pasada" a "pendiente" los resultados **se conservan**;
+  solo se vacían con checkbox explícito ("Vaciar también los resultados… irreversible")
+  que aparece en el paso 2 del wizard cuando había resultados.
+- **Bug UTC**: `toISODateLocal` en `EvaluationWizard` (init/reset/carga) y
+  `handleSaveEvaluation`.
+- **Auditoría**: `evaluacion_creada` / `evaluacion_modificada` / `evaluacion_eliminada`
+  con detalle de instrumentos y fecha.
+- **Borrado protegido**: modal propio (sin `window.confirm`);
+  `findDiagnosesValidatedByEvaluation` (pura, testeada) lista los diagnósticos cuya
+  validación se apoya en la evaluación antes de confirmar.
+- **Fecha real de aplicación**: al marcar "pasado" una evaluación que estaba pendiente,
+  la fecha salta a hoy y el paso 3 incluye campo "Fecha Real de Aplicación" editable
+  (con recordatorio de la fecha programada original).
+- **Wizard**: progreso fijo "Paso X de 3" (el 3º se omite si queda pendiente).
+- Tests: 8 nuevos en `evaluations.test.ts` (72 en total, verdes). `tsc --noEmit` limpio.
+
+## ✅ PSI-17 — Catálogo de instrumentos + resultados estructurados · HECHO
+**La mejora clave: desbloqueó PSI-18/19/20.** *(Estado corregido al implementar PSI-18:
+el código ya cumplía todos los criterios — `instruments.ts`, `results` en `PastEvaluation`,
+catálogo único en ambos componentes, 20 tests verdes — pero este archivo no se había
+actualizado. Ver `PLAYBOOK-TICKETS.md` para la nota completa.)*
+- Nuevo `src/utils/instruments.ts`: catálogo compartido
+  `{ acronym, name, maxScore, cutoffs: [{ min, max, severity }] }` para BDI-II, BAI,
+  PHQ-9, GAD-7, STAI, SCL-90-R, LSAS, MBI… Sustituye a los DOS `COMMON_TESTS`
+  divergentes (`EvaluationWizard.tsx:12` — 7 ítems — vs `PatientDetailsPage.tsx:174` — 9
+  ítems con otros nombres), que hoy pueden romper el matching evaluación↔diagnóstico.
+- Extender `PastEvaluation` con `results?: { instrument, rawScore, maxScore?,
+  severity?, percentile? }[]` — **retrocompatible**: `tests`/`scores` texto se conservan.
+- Wizard paso 3: resultados **fila a fila** (instrumento del catálogo + puntuación
+  bruta → **severidad calculada automáticamente** con los puntos de corte).
+- `getPatientPassedInstrumentDetails` (`PatientDetailsPage.tsx:152`) pasa de parsear
+  strings con `split(/[,;\n]/)` a leer `results[].instrument`.
+- `past_evaluations` ya es jsonb → sin migración SQL. Incluir resultados en el dossier
+  RGPD (`patientDossier.ts:66,212`).
+
+**Aceptación:** `scoreToSeverity` pura con tests; un único catálogo importado por wizard
+y validación de diagnósticos; las evaluaciones antiguas (solo texto) se siguen mostrando.
+
+## ✅ PSI-18 — Evolución psicométrica: gráfica + alerta de deterioro · HECHO (2026-07-11)
+- `getInstrumentSeries` y `detectPsychometricDecline` en `src/utils/evaluations.ts`
+  (puras, con tests: sube/baja/igual tramo y frontera exacta).
+- `src/components/patient-details/PsychometricChart.tsx`: SVG propio (sin librería),
+  línea + bandas de fondo por tramo de severidad (paleta de estado, `dataviz`), leyenda
+  y tooltip en hover. Se pinta una gráfica por instrumento con ≥2 aplicaciones "pasado"
+  en `PatientDetailsPage.tsx`, justo debajo de `PatientEvaluationsTable`.
+- Alerta: `SystemNotification` tipo `psychometric_decline` (nuevo en `types.ts`) creada
+  en `handleSaveEvaluation` vía `localDB.saveNotification` (no se replicó el patrón
+  `checkClinicalDecline` literal porque ese método no encola el cambio — bug detectado
+  y evitado, no arrastrado). Id determinista por (evaluación anterior, evaluación
+  actual, instrumento) → no duplica al re-guardar.
+- **Bug corregido en el mismo cambio (bloqueaba la funcionalidad):** `handleSaveEvaluation`
+  no copiaba `results` al crear una evaluación NUEVA (solo al editar) — los resultados
+  estructurados de PSI-17 nunca se guardaban en el alta. Sin este fix no podía haber
+  nunca una serie con datos.
+- Tests: 7 nuevos en `evaluations.test.ts` (91 en total, verdes). `tsc --noEmit` limpio.
+- Verificación manual de la UI (recorrido en navegador) **no realizada**: este entorno
+  no tiene herramienta de automatización de navegador disponible. Cubierto por tests
+  unitarios de la lógica (incluye el caso exacto PHQ-9 8→16) y por lectura del árbol JSX
+  integrado; recomendado que el usuario confirme visualmente el primer uso.
+
+## 🟠 PSI-19 — Pendientes: vencidas, re-test y aplicación rápida · Esfuerzo: S-M · ✅ HECHO (2026-07-11)
+- **Vencidas**: `isEvaluationOverdue` + `sortPendingEvaluations` (puras, en
+  `src/utils/evaluations.ts`, "hoy" siempre como parámetro) → badge rojo "Vencida" en
+  `PatientEvaluationsTable` y en el panel de tareas (`App.tsx`), vencidas primero por fecha.
+- **"Marcar como aplicada"**: botón en filas pendientes de `PatientEvaluationsTable` →
+  abre el wizard con `initialStep=3` (estado "pasado", fecha de hoy), sin recorrer pasos.
+- **Re-test programado**: `buildRetestEvaluation` (pura) + diálogo "¿Programar re-test?"
+  (4/8/12 semanas) en el wizard al transicionar a "pasado" (re-guardar una ya aplicada
+  no re-pregunta) → crea la pendiente futura con los mismos instrumentos, NUNCA los
+  resultados.
+- Además del plan del playbook se tocó `PatientDetailsPage.tsx` (cableado de props,
+  ~12 líneas, corrección registrada en el playbook).
+
+**Aceptación (evidencia):** 11 tests nuevos en `evaluations.test.ts` (102 en total,
+verdes); `tsc --noEmit` limpio; verificación visual en navegador pendiente (sin
+herramienta de automatización en el entorno de implementación).
+
+## 🟢 PSI-20 — Placeholder `{{evaluaciones}}` en informes · Esfuerzo: S · PENDIENTE
+**Depende de: PSI-17.**
+- Nuevo placeholder en plantillas (`ReportGenerator.tsx`, `TipTapReportEditor.tsx`,
+  junto a `{{adherencia}}`/`{{notas_sesiones}}`): tabla con instrumento, fecha,
+  puntuación, severidad y **delta pre/post** (primera vs última aplicación).
+- Especialmente útil en informes de **prórroga** (justificación objetiva de continuidad).
+
+**Aceptación:** una plantilla con `{{evaluaciones}}` genera la tabla; sin evaluaciones
+estructuradas → "Sin evaluaciones registradas" (no rompe el informe).
+
+---
+
+# Bloque: Apoyo a la decisión clínica basada en la evidencia (PSI-21 → PSI-23, PSI-46 → PSI-48)
+
+> Principio rector (añadir como ADR al implementar): **el sistema sugiere, el clínico
+> decide**. Toda recomendación se presenta como apoyo con su fuente (guía clínica),
+> nunca como prescripción; se audita qué se sugirió y qué se aceptó.
+
+> **Fuente única de conocimiento (añadido 2026-07-10):** el contenido clínico de todo el
+> bloque vive en `knowledge/` (markdown versionado en el repo, origen: skill
+> `psico-supervisor` de `~/.claude/skills/`). Un script de build (`scripts/compile-knowledge.ts`)
+> lo compila a tres salidas: JSON de flujos (PSI-21), catálogo de intervenciones (PSI-23)
+> y system prompt del supervisor (PSI-22). **Nunca editar las salidas a mano**; el
+> feedback del profesional modifica `knowledge/` vía el bucle de curación (PSI-46).
+> Regla anti-alucinación: el agente solo cita instrumentos, cortes, protocolos y
+> referencias presentes literalmente en `knowledge/`; fuera de eso responde
+> "excede mi base documentada — verificar en la fuente".
+
+## 🔴 PSI-21 — Motor de flujos de decisión clínica (evaluación guiada) · Esfuerzo: L · PENDIENTE (ampliado 2026-07-11)
+**Depende de: PSI-17 (catálogo de instrumentos). Sin IA: determinista, 100% local.**
+- Nuevo `src/utils/decisionFlows.ts`: árboles de decisión **declarativos** (JSON tipado)
+  que codifican rutas de evaluación basadas en guías (NICE, APA, GPC del SNS):
+  `{ id, title, source, steps: [{ question | instrument, branches: [{ condition, next | recommendation }] }] }`.
+- Flujos iniciales: cribado de depresión (PHQ-9 → severidad → BDI-II/riesgo suicida),
+  ansiedad (GAD-7 → LSAS/STAI según perfil), y trauma. Ampliable sin tocar código.
+- UI: asistente paso a paso desde la ficha del paciente; cada paso puede leer resultados
+  ya registrados (`PastEvaluation.results`) y proponer el siguiente instrumento.
+- Al terminar: resumen del recorrido (pasos, respuestas, recomendación final + fuente)
+  guardado como `PastEvaluation` con campo `flowRun` (**ADR-11**) y disponible para
+  `{{evaluaciones}}` (PSI-20).
+- Motor puro con tests (dado un flujo y respuestas → mismo recorrido siempre).
+- **Banderas rojas deterministas (añadido 2026-07-10):** las reglas de seguridad de
+  `knowledge/00-reglas-nucleo.md` se implementan AQUÍ, no en la IA — deben funcionar
+  sin consentimiento IA y sin conexión. Mínimo: PHQ-9 ítem 9 > 0 / BDI-II ítem 9 ≥ 2 →
+  banner de protocolo de riesgo (integra la alerta de deterioro de PSI-15); EAT-26/SCOFF
+  sobre corte → aviso de valoración médica; cribado CTS-2 positivo → contraindicación de
+  terapia de pareja conjunta. Cada regla con su fuente. La IA (PSI-22) puede *añadir*
+  avisos, nunca es la única vía de detección de riesgo.
+- Los árboles iniciales se generan desde `knowledge/02-evaluacion-pruebas.md` y
+  `knowledge/05-seguimiento-alta.md` (cribado→específicos, y continuar/ajustar/alta con
+  cambio fiable), no se redactan ad-hoc.
+- **Tracker de criterios diagnósticos (añadido 2026-07-11):** cada flujo declara qué
+  criterio(s) diagnóstico(s) evidencia cada respuesta/resultado; el motor mantiene el
+  estado por hipótesis ("cumple 3 de 5 criterios de episodio depresivo — faltan X, Y").
+  Los criterios viven en `knowledge/` (junto al flujo que los usa), con fuente.
+- **Score determinista de hipótesis (añadido 2026-07-11, ver ADR-15):** función pura
+  `hypothesisScore(criteriosCumplidos, severidadPsicométrica) → %` con fórmula fija,
+  reproducible y testeada. Es el ÚNICO porcentaje que ve el usuario; la IA (PSI-22)
+  nunca genera números, solo etiquetas cualitativas.
+- **Panel "Hipótesis activas" (añadido 2026-07-11):** en la ficha/asistente, cada
+  hipótesis con su % determinista, criterios cumplidos/pendientes y banderas rojas
+  activas. Funciona sin IA; PSI-22 lo enriquece por encima si hay consentimiento.
+- **Gate de cierre de diagnóstico (añadido 2026-07-11):** con bandera roja activa o
+  ambigüedad (≥2 hipótesis sobre umbral), registrar el diagnóstico exige un paso de
+  confirmación explícita con checklist ("revisa X antes de cerrar"). Al ser app de
+  usuario único no hay rol supervisor: el gate es reflexivo, no bloqueante por rol,
+  y queda en `audit_logs` (qué avisos había y que se confirmó pese a ellos).
+
+**Aceptación:** con un PHQ-9=18 registrado, el flujo de depresión recomienda el paso
+correcto según la guía citada; con ítem 9 = 2 el banner de riesgo aparece aunque el
+total sea bajo y sin consentimiento IA; el recorrido queda auditado y reproducible.
+El panel muestra "3 de 5 criterios" y un % idéntico en cada ejecución con los mismos
+datos (test); registrar un diagnóstico con bandera activa pasa por el gate y se audita.
+
+## 🟠 PSI-22 — Agente IA supervisor clínico senior (hipótesis, formulación y plan) · Esfuerzo: M-L · PENDIENTE
+**Depende de: PSI-17, PSI-21. Requiere `aiProcessingConsent` (patrón PSI-1). Ampliado 2026-07-10.**
+- Endpoint `/api/gemini/clinical-suggestions` (`requireAuth` + consentimiento en servidor):
+  recibe datos **estructurados y minimizados** (edad, diagnósticos CIE-11, resultados
+  psicométricos con fechas, evolutionScore) — nunca el texto libre de las notas.
+- **System prompt compilado desde `knowledge/`** (SKILL.md + flujos + protocolos; ver
+  nota del bloque). Personalidad: supervisor senior exigente y directo — no valida por
+  cortesía, distingue "lo que los datos apoyan / hipótesis / falta por evaluar", cada
+  recomendación con cita y estatus de evidencia, y cierra siempre con "próximo paso
+  sugerido" (una sola acción).
+- **Capacidades por fases** (cada una con su plantilla de salida fija de `knowledge/`):
+  - *Fase A (este ticket):* hipótesis a explorar, instrumentos complementarios, señales
+    de alerta (deterioro, comorbilidad frecuente) — cada una con justificación.
+  - *Fase B:* formulación de caso (cadenas funcionales A-R-C + diagrama Mermaid
+    renderizado en la ficha) y plan de tratamiento (protocolo elegido + por qué + adaptaciones).
+  - *Fase C — supervisión de sesión ejecutada (rúbrica 7 dimensiones de
+    `knowledge/04-supervision-sesion.md`):* ⚠️ **decisión de diseño pendiente** — requiere
+    relato libre, y este ticket prohíbe enviar texto de notas. Opciones (a) campo aparte
+    "relato para supervisión" anonimizado con validación de PII, o (b) fuera de la app
+    (skill en Claude Code) — **pendiente del usuario**, registrada con recomendación en
+    `docs/DECISIONES.md` § pendientes. No implementar C sin resolverla.
+- UI: panel "Supervisor" en la ficha, colapsado por defecto, con disclaimer permanente
+  y botones aceptar/descartar **+ motivo/corrección (alimenta PSI-46)**. Sin
+  consentimiento → solo PSI-21 (local).
+- **Integración con el panel de hipótesis de PSI-21 (añadido 2026-07-11, ADR-15):** la
+  IA añade sobre cada hipótesis su etiqueta cualitativa ("apoyada por los datos / a
+  explorar / falta evaluar") y puede proponer hipótesis nuevas o anomalías ("¿has
+  considerado evaluar inatención?"), pero **nunca genera ni modifica el porcentaje** —
+  el número es siempre del score determinista de PSI-21.
+- Fallback sin IA: el motor de PSI-21 cubre el caso; la app nunca depende de Gemini.
+
+**Aceptación:** con consentimiento, el panel muestra sugerencias justificadas con cita
+presente en `knowledge/` (test: ninguna referencia fuera de la base); sin él, ofrece el
+flujo local; aceptación/descarte/motivo quedan en `audit_logs` y `suggestion_feedback`.
+
+## 🟠 PSI-23 — Recomendador de intervención basada en evidencia + tareas entre sesiones · Esfuerzo: M · PENDIENTE
+- Nuevo `src/utils/interventions.ts`: catálogo local de tratamientos con apoyo empírico
+  por diagnóstico CIE-11, **generado desde `knowledge/protocolos/*.md`** (adultos
+  ansiedad/depresión, infanto-juvenil, pareja: 1ª línea, evidencia [Div.12/NICE/GPC-SNS],
+  estructura, errores típicos), con nivel de evidencia y fuente. Editable vía `knowledge/`.
+- Incluir la tabla "proceso de mantenimiento → técnica indicada" de
+  `knowledge/03-seleccion-tratamiento.md`: al pedir técnicas, se justifican por el
+  proceso que atacan, no como lista suelta.
+- Banco de **tareas entre sesiones** asociado a cada intervención (registro de
+  pensamientos, exposición gradual, higiene del sueño…) → al asignar una, se crea como
+  objetivo/tarea en `TreatmentObjective` y queda disponible para el portal (PSI-26).
+- En la ficha: al registrar un diagnóstico, chip "Ver intervenciones con evidencia".
+
+**Aceptación:** un diagnóstico de trastorno de pánico muestra las intervenciones del
+catálogo con su fuente; asignar una tarea la crea en el plan del paciente.
+
+## 🟠 PSI-46 — Bucle de aprendizaje del sistema (feedback → curación → knowledge) · Esfuerzo: S-M · PENDIENTE (añadido 2026-07-10)
+**Depende de: PSI-22. El sistema "aprende" editando `knowledge/` con revisión humana y
+tests de regresión — nunca reentrenando el modelo ni editando salidas compiladas.**
+- Carpeta `knowledge/` en el repo (fuente única, ver nota del bloque) + script
+  `scripts/compile-knowledge.ts` (markdown → JSON de flujos, catálogo y system prompt).
+- Nueva entidad `SuggestionFeedback` (tabla `suggestion_feedback`, patrón sync/RLS
+  habitual): sugerencia mostrada, contexto minimizado (flujo, hash del prompt, versión de
+  `knowledge/`), veredicto (👍/👎/aceptada/descartada), **motivo**, **corrección editada**
+  (qué debería haber dicho) y **apunte libre** (experiencia propia, referencia nueva —
+  marcado "pendiente de verificar evidencia" hasta curarlo). Estado de curación:
+  `pending | accepted | rejected | needs_evidence`.
+- **Vista de curación** (sección en Dashboard o vista propia): feedback pendiente
+  agrupado por archivo de `knowledge/` afectado, con acciones marcar
+  aceptado/rechazado/pendiente. La edición del markdown se hace en el repo (commit),
+  no desde la UI; la vista enlaza archivo y muestra el diff sugerido por la corrección.
+- **Regla de oro:** cada corrección aceptada genera ANTES del commit una **viñeta de
+  test** en `src/utils/__tests__/knowledge-vignettes/` (entrada estructurada → aserción
+  sobre la salida: regla de PSI-21 o contenido exigido/prohibido en el prompt/respaldo de
+  PSI-22). El sistema no puede repetir un error ya corregido. `npm test` las ejecuta.
+- Versionado visible: cada sugerencia registra con qué versión de `knowledge/` se generó
+  (hash corto), para poder auditar "por qué dijo esto entonces".
+
+**Aceptación:** descartar una sugerencia con corrección la deja en la cola; tras curarla,
+existe su viñeta y pasa en `npm test`; la sugerencia registra la versión de `knowledge/`.
+
+## 🟠 PSI-47 — Supervisor formativo: el profesional también aprende · Esfuerzo: M · PENDIENTE (añadido 2026-07-10)
+**Depende de: PSI-22 (fase A) y PSI-46. Convierte el supervisor en herramienta de
+desarrollo profesional (práctica deliberada), no solo de apoyo puntual. 100% datos ya
+existentes + `suggestion_feedback`; sin datos nuevos de pacientes.**
+- **Modo socrático opcional** (toggle en el panel Supervisor, recordado en ajustes):
+  antes de dar su análisis, el agente hace 1-2 preguntas de razonamiento clínico ("¿qué
+  función cumple la evitación aquí?", "¿qué dato descartaría tu hipótesis?"); el
+  profesional responde o pide la respuesta directa. La respuesta del profesional se
+  contrasta ("coincidimos en X; no viste Y, y importa porque Z"). Es el modo con mayor
+  valor formativo documentado en supervisión (modelar razonamiento, no dar soluciones).
+- **Píldoras de aprendizaje:** cada corrección del supervisor aceptada por el profesional
+  (o discrepancia resuelta a favor del agente) genera una píldora: concepto + por qué +
+  cita (solo de `knowledge/`). Cola de repaso ligera en el Dashboard ("píldora de la
+  semana"), con repaso espaciado simple (re-mostrar a 1/4/12 semanas, marcar "la tengo").
+- **Perfil de desarrollo profesional** (privado, del usuario — no es dato de paciente):
+  agregados sobre `suggestion_feedback` + rúbricas de fase C si existe + analítica de
+  PSI-35: patrones recurrentes ("descartas sugerencias de exposición interoceptiva",
+  "tus casos con diagnóstico X mejoran menos que tu media", "dimensión 'tarea entre
+  sesiones' puntúa bajo de forma sostenida"). Presentado como observaciones con datos,
+  nunca como juicio; mínimo N (p. ej. ≥5 casos) antes de mostrar un patrón.
+- **Registro de discrepancias como aprendizaje bidireccional:** cuando el profesional
+  descarta con motivo, el agente responde una sola vez con su mejor contraargumento
+  citado (o cede: "tu motivo es razonable, mi base no cubre ese matiz" → candidato a
+  `knowledge/` vía PSI-46). Sin bucles de debate; queda auditado quién "tenía razón"
+  cuando el resultado del caso (evolutionScore/psicométricas post) lo permita valorar.
+
+**Aceptación:** con el modo socrático activo, el panel pregunta antes de analizar y
+contrasta la respuesta; una corrección aceptada aparece como píldora y reaparece a la
+semana; con 5+ casos de prueba, el perfil muestra al menos un patrón con sus datos;
+todo funciona sin añadir campos nuevos a `Patient`/`SessionNote`.
+
+## 🟠 PSI-48 — Triaje híbrido: motivo de consulta → síntomas → precarga de flujos · Esfuerzo: S-M · PENDIENTE (añadido 2026-07-11)
+**Depende de: PSI-21. Ver ADR-16: híbrido local + IA opcional, NUNCA sobre las notas.**
+- **Base local (siempre, sin IA):** diccionario síntoma→sinónimos en
+  `knowledge/06-triaje-sintomas.md` (compilado por `compile-knowledge.ts`), matching
+  determinista sobre el campo **"motivo de consulta"** (campo dedicado en la ficha, no
+  las notas clínicas). Salida: síntomas estructurados + flujos de PSI-21 candidatos
+  ("este motivo sugiere abrir cribado de depresión y de ansiedad").
+- **Mejora con IA (solo con `aiProcessingConsent`):** endpoint
+  `/api/gemini/triage` (`requireAuth` + consentimiento en servidor, patrón PSI-22) que
+  recibe **únicamente ese campo dedicado** y devuelve entidades más ricas (síntoma,
+  frecuencia, duración) mapeadas al mismo diccionario de `knowledge/`. Regla dura con
+  test: el payload jamás incluye texto de notas, nombre, DNI ni contacto.
+- UI: al escribir el motivo de consulta (alta de paciente o inicio de evaluación),
+  chips de síntomas detectados (editables — el clínico confirma/quita) y accesos
+  directos a los flujos sugeridos. Los chips confirmados precargan las primeras
+  respuestas del árbol.
+- El resultado del triaje (síntomas confirmados + flujos abiertos) queda en el
+  `flowRun` del recorrido (ADR-11) para auditoría.
+
+**Aceptación:** "le cuesta levantarse y llora por las noches" detecta en local apatía y
+llanto y sugiere el flujo de depresión sin IA ni conexión; con consentimiento, la
+extracción IA añade matices pero mapea solo a síntomas del diccionario (test
+anti-alucinación); sin consentimiento el endpoint devuelve 403 y la UI funciona igual
+con el matching local; los chips son editables antes de precargar nada.
+
+---
+
+# Bloque: UI y experiencia de uso (PSI-24)
+
+## 🟠 PSI-24 — Sistema de diseño y mejoras de UI · Esfuerzo: M · PENDIENTE
+- **Tokens de diseño**: unificar colores/espaciados/tipografía en variables Tailwind 4
+  (`@theme`) — hoy hay estilos ad-hoc repetidos entre vistas.
+- **Modo oscuro** completo (la app se usa en consulta con poca luz).
+- **Paleta de comandos** (Ctrl+K): saltar a paciente, crear cita/nota/factura desde
+  cualquier vista — la mejora de eficiencia percibida más barata.
+- **Accesibilidad**: foco visible, navegación por teclado en tablas y agenda, contraste
+  AA, `aria-*` en modales (hay muchos).
+- **Densidad**: modo compacto para agenda y tablas (más filas visibles en consulta).
+- Leer skill `frontend-design` antes de tocar la dirección visual.
+
+**Aceptación:** dark mode sin zonas rotas; Ctrl+K abre y navega; auditoría de contraste
+AA en las 6 vistas principales.
+
+---
+
+# Bloque: Portal del paciente (PSI-25 → PSI-26)
+
+## 🔴 PSI-25 — Portal mínimo del paciente (citas por token) · Esfuerzo: L · PENDIENTE
+**Formaliza el ítem del roadmap. Base para PSI-26 y las escalas tokenizadas.**
+- Ruta pública `/p/:token` servida por Express, **fuera** del shell autenticado: tokens
+  de un solo uso/caducidad corta, tabla `portal_tokens` (id, patientId, purpose, expiresAt,
+  usedAt) sincronizada como el resto.
+- v1: confirmar/cancelar/pedir cambio de cita desde el recordatorio (el link va en el
+  email/WhatsApp de PSI-2). Cambio de estado → outbox → agenda del profesional + notificación.
+- Sin login de paciente (el token ES la autorización); rate-limit en el endpoint; el
+  portal solo ve lo mínimo (fecha/hora de SU cita, nunca notas ni diagnósticos).
+- RGPD: página con aviso de privacidad del portal; acción del paciente auditada.
+
+**Aceptación:** un recordatorio real incluye link; el paciente confirma sin login; la
+agenda refleja el cambio; un token usado o caducado muestra error amable.
+
+## 🟠 PSI-26 — Escalas auto-administrables + tareas en el portal · Esfuerzo: M-L · PENDIENTE
+**Depende de: PSI-17, PSI-25. Formaliza el ítem del roadmap (PHQ-9/GAD-7).**
+- Ítems completos de PHQ-9/GAD-7 en `instruments.ts` (hoy solo puntos de corte); el
+  profesional "envía escala" → token con purpose `assessment` → el paciente la responde
+  en el móvil → **corrección automática** (`scoreToSeverity`) → entra como
+  `PastEvaluation.results` y alimenta gráfica/alertas (PSI-18) y flujos (PSI-21).
+- Ítem 9 del PHQ-9 (ideación) positivo → notificación **urgente** al profesional.
+- Tareas entre sesiones (PSI-23) visibles en el portal con marca de completada.
+
+**Aceptación:** ciclo completo: enviar PHQ-9 → responder desde móvil → resultado
+estructurado en la ficha con severidad; ítem 9 positivo genera alerta urgente.
+
+---
+
+# Bloque: Automatización de comunicaciones (PSI-27 → PSI-28)
+
+## 🟠 PSI-27 — Secuencias de mensajes automatizadas al paciente · Esfuerzo: M · PENDIENTE
+**Extiende PSI-2/PSI-13. Todo respeta `notificationConsent` (ADR-6).**
+- Motor de reglas en el scheduler del server (patrón `runReminderSweep`, idempotente):
+  - **Post no-show**: cita `canceled`/no completada sin reprogramar en 48 h → mensaje
+    de reenganche con link del portal (PSI-25).
+  - **Seguimiento post-alta / reactivación**: paciente `inactive` a los N meses (opt-in
+    por paciente) → mensaje de seguimiento.
+  - **Preparación de primera cita**: al crear la primera cita → mensaje con indicaciones
+    (ubicación, documentación) desde plantilla editable.
+- Plantillas de mensaje editables en ajustes (variables `{{nombre}}`, `{{fecha}}`…).
+- Cada envío = `SystemNotification` con estado real; pausable por paciente y globalmente.
+
+**Aceptación:** un no-show genera el mensaje a las 48 h una sola vez; sin consentimiento
+→ `blocked_no_consent`; las secuencias se pueden desactivar desde ajustes.
+
+## 🟠 PSI-28 — Comunicación con profesionales asociados (derivación y alertas) · Esfuerzo: M · PENDIENTE
+- Profesionales asociados (psiquiatra, médico de cabecera, tutor…) por paciente:
+  **extender `LinkedContact` existente** con `role`/`email`/`phone` (**ADR-13**, no crear
+  entidad paralela).
+- **Informe de derivación** desde plantilla (motivo, evaluaciones clave vía
+  `{{evaluaciones}}` de PSI-20, tratamiento actual) → PDF protegido (ADR-7) + registro
+  de a quién se envió. Requiere consentimiento específico del paciente para compartir
+  con ese tercero (nuevo campo con fecha, patrón ADR-6).
+- **Alertas que exigen contacto profesional**: deterioro psicométrico (PSI-18), ítem 9
+  PHQ-9 (PSI-26) o alerta clínica → tarea prioritaria en el panel "Contactar con X"
+  con teléfono/email del asociado a un clic; su resolución queda auditada.
+
+**Aceptación:** derivación genera PDF protegido y queda registrada con consentimiento;
+una alerta de riesgo crea la tarea de contacto encabezando el panel.
+
+---
+
+# Bloque: Eficiencia en consulta (PSI-29 → PSI-31)
+
+## 🔴 PSI-29 — Briefing pre-sesión automático · Esfuerzo: S-M · PENDIENTE
+**La mejora de eficiencia con mejor ratio valor/esfuerzo. Sin IA, todo local.**
+- Vista "Preparar sesión" accesible desde cada cita del día: última nota (resumen),
+  evolutionScore reciente + tendencia, tareas asignadas y su estado, evaluaciones
+  pendientes/vencidas (PSI-19), objetivos del plan, avisos (deterioro, impago).
+- Generada al abrir, sin persistencia (lee `localDB`); imprimible/exportable si acaso
+  como PDF protegido.
+
+**Aceptación:** desde la agenda de hoy, un clic muestra el briefing completo de un
+paciente en <1 s sin salir de la vista.
+
+## 🟠 PSI-30 — Notas asistidas: dictado → SOAP con IA · Esfuerzo: L · PENDIENTE
+**Formaliza el ítem del roadmap. Requiere `aiProcessingConsent`; patrón PSI-22.**
+- Dictado con Web Speech API (local) en `InteractiveNoteWriter`; el borrador de texto
+  se estructura a SOAP vía `/api/gemini/structure-note` (consentimiento en servidor).
+- El resultado SIEMPRE es borrador editable — nunca se guarda sin revisión del clínico.
+- Alternativa sin IA: plantilla SOAP local con las secciones vacías (la app no depende
+  de Gemini). El audio nunca se sube: solo el texto ya transcrito localmente.
+
+**Aceptación:** dictar 2 min produce un borrador SOAP editable; sin consentimiento se
+ofrece la plantilla local; nada se persiste sin confirmación.
+
+## 🟢 PSI-31 — Micro-herramientas de consulta · Esfuerzo: S-M · PENDIENTE
+- **Snippets/atajos de texto** en notas (p. ej. `/mse` → exploración del estado mental)
+  reutilizando el motor de vocabulario existente (`localDB.getSuggestions`).
+- **Temporizador de sesión** discreto al pasar una cita a `in_progress` (aviso a 5 min
+  del fin según `sessionDurationMin`).
+- **Duplicar factura / cita recurrente semanal** en un clic.
+- **UI de ajustes para `defaultSessionPrice`** (hoy solo BD/localStorage — cierra el
+  ítem del roadmap).
+
+**Aceptación:** cada micro-herramienta funciona offline; el temporizador avisa sin
+bloquear; el precio por defecto es editable desde Ajustes.
+
+---
+
+# Bloque visionario: la app pionera (PSI-32 → PSI-39)
+
+> **Tesis:** lo que convierte esto en pionero no es más IA, sino cerrar el bucle de la
+> *measurement-based care*: medir resultados en cada caso, comparar con trayectorias
+> esperadas, avisar cuando un tratamiento no funciona y devolver al profesional datos
+> sobre su propia práctica. Casi ningún software clínico en español lo hace. Todo el
+> bloque se apoya en PSI-17/18/25/26 — el orden ya sugerido sigue valiendo.
+
+## 🔴 PSI-32 — Trayectorias de respuesta esperada + alerta "not on track" · Esfuerzo: M-L · PENDIENTE
+**Depende de: PSI-17, PSI-18, PSI-26. La joya del bloque (modelo Lambert/OQ-Analyst).**
+- `src/utils/trajectories.ts`: curvas de recuperación esperada por instrumento y
+  severidad inicial (percentiles por nº de sesión, a partir de datos publicados —
+  parametrizable, sin ML opaco).
+- En la gráfica de PSI-18: banda de trayectoria esperada superpuesta a la real del
+  paciente. Si la puntuación real queda por encima del percentil de alarma ≥2 mediciones
+  → alerta **"no en trayectoria"** con sugerencias accionables: revisar formulación
+  (PSI-36), consultar flujo (PSI-21), valorar derivación (PSI-28).
+- Es la respuesta basada en evidencia a la pregunta clínica más difícil: *"¿está
+  funcionando este tratamiento?"* — detectada semanas antes que el juicio clínico solo.
+
+**Aceptación:** un paciente con PHQ-9 estancado en sesión 8 dispara la alerta con el
+razonamiento visible (esperado vs. real); lógica pura con tests.
+
+## 🟠 PSI-33 — Predicción de abandono terapéutico (ML local y explicable) · Esfuerzo: M · PENDIENTE
+- Score de riesgo de abandono por paciente con modelo **transparente** (puntuación
+  ponderada o regresión logística en TS puro, sin dependencias ni cajas negras):
+  cancelaciones recientes, huecos entre sesiones, tendencia de adherencia, no-shows,
+  impagos, fase temprana del tratamiento (sesiones 1-3 = máximo riesgo empírico).
+- Cada score muestra SUS factores ("2 cancelaciones en 3 semanas, adherencia ↓") —
+  explicable o no se enseña. Riesgo alto → tarea en el panel + sugerir secuencia de
+  reenganche (PSI-27). 100% local, sin consentimiento extra (no sale del dispositivo).
+- Fase 2 (opcional): recalibrar pesos con los datos históricos de la propia consulta.
+
+**Aceptación:** el score aparece en ficha y panel con sus factores; test unitario de la
+función de scoring; nunca se muestra un riesgo sin explicación.
+
+## 🟠 PSI-34 — EMA: micro-registros diarios entre sesiones · Esfuerzo: M-L · PENDIENTE
+**Depende de: PSI-25. *Ecological Momentary Assessment* — el estándar de la investigación, casi inexistente en clínica.**
+- El profesional activa un "diario" por paciente: check-in diario de 30 segundos vía
+  link del portal (ánimo 1-10, sueño, ansiedad, campo libre opcional, ítems configurables).
+- Gráfica de la semana en la ficha y en el briefing (PSI-29): lo que pasó ENTRE sesiones,
+  no solo el recuerdo sesgado del "¿qué tal la semana?".
+- Cruce con eventos: marcar citas, cambios de medicación o tareas (PSI-23) sobre la
+  serie temporal. Racha de días malos configurable → aviso al profesional.
+- Consentimiento específico (patrón ADR-6) y posibilidad de pausa por el paciente.
+
+**Aceptación:** paciente registra desde el móvil sin login; la ficha muestra la serie;
+3 días consecutivos bajo umbral generan aviso.
+
+## 🟠 PSI-35 — Analítica de la propia práctica (práctica deliberada) · Esfuerzo: M · PENDIENTE
+**Depende de: PSI-17, PSI-18. El espejo del terapeuta — nadie se lo enseña.**
+- Vista "Mi práctica" (solo agregados, nunca casos identificables): tamaño del efecto
+  pre/post por instrumento y diagnóstico, % de mejora fiable/recuperación (índice de
+  cambio fiable de Jacobson-Truax en `utils/`), duración media de tratamiento, tasa de
+  abandono, comparativa con benchmarks publicados.
+- Filtros por periodo y diagnóstico; evolución anual ("¿mejoro como clínico?").
+- Exportable como informe anónimo (supervisión, acreditación, memoria de actividad).
+
+**Aceptación:** con ≥5 casos cerrados con pre/post, la vista calcula effect size e
+índice Jacobson-Truax correctos (tests con datos conocidos de la literatura).
+
+## 🟢 PSI-36 — Formulación de caso visual (red de síntomas) · Esfuerzo: L · PENDIENTE
+- Editor de **mapa de formulación**: nodos (síntomas, mantenedores, estresores,
+  fortalezas) y flechas causales/funcionales — análisis funcional visual, reutilizando
+  la infraestructura del genograma (`GenogramWorkspace`).
+- Plantillas por modelo (TCC: situación→pensamiento→emoción→conducta; conductual:
+  antecedente→respuesta→consecuencia). Se guarda versionado: la formulación evoluciona.
+- Insertable como imagen en informes; los nodos pueden enlazar a objetivos (PSI-23).
+
+**Aceptación:** crear, versionar y comparar dos formulaciones del mismo paciente;
+exportable a informe.
+
+## 🟠 PSI-37 — Consentimientos informados firmados en el portal · Esfuerzo: M · PENDIENTE
+**Depende de: PSI-25. Cierra el círculo RGPD/deontológico con valor probatorio.**
+- Plantillas versionadas de consentimiento (terapia, menores, telepsicología, IA,
+  compartir con terceros de PSI-28); envío por token → el paciente lee y **firma en el
+  móvil** (trazo + hash del documento + timestamp + IP como evidencia).
+- PDF firmado protegido (ADR-7) archivado en la ficha; estado por paciente visible
+  (pendiente/firmado/revocado — la revocación también se firma y queda auditada).
+- Los campos de consentimiento existentes (`notificationConsent`, `aiProcessingConsent`)
+  pasan a poder originarse de un documento firmado, no solo de un checkbox del profesional.
+
+**Aceptación:** ciclo completo enviar→firmar→PDF archivado→campo actualizado; la
+revocación deja rastro y desactiva el consentimiento correspondiente.
+
+## 🟢 PSI-38 — Portabilidad, interoperabilidad y contingencia digital · Esfuerzo: M · PENDIENTE
+- **Export estructurado completo** (JSON documentado + FHIR básico para diagnósticos y
+  resultados): portabilidad RGPD real y salida sin fricción hacia otro software — la
+  ausencia de *lock-in* como bandera.
+- **Protocolo de contingencia profesional** ("testamento digital"): paquete cifrado de
+  emergencia + instrucciones para que un colegiado designado acceda a las historias si
+  el profesional fallece o queda incapacitado (obligación deontológica que ningún
+  software resuelve hoy). Documentar el procedimiento en `docs/`.
+- Import desde el export propio (restauración completa verificable).
+
+**Aceptación:** export→borrar caché→import = estado idéntico (test de ida y vuelta);
+el paquete de contingencia se genera y descifra con la clave del designado.
+
+## 🟢 PSI-39 — Psicoeducación personalizada por diagnóstico · Esfuerzo: S-M · PENDIENTE
+**Depende de: PSI-25. Complemento natural de PSI-23.**
+- Biblioteca local de materiales (markdown/PDF propios del profesional + catálogo
+  inicial por diagnóstico CIE-11: qué es el pánico, higiene del sueño, defusión…).
+- "Enviar material" desde la ficha → visible en el portal con marca de leído; los
+  materiales pueden ir ligados a tareas (PSI-23) o dispararse desde flujos (PSI-21).
+
+**Aceptación:** enviar un material a un paciente con TAG, que lo lee en el móvil y el
+profesional ve el estado; los materiales del catálogo son editables.
+
+---
+
+# Bloque: Gestión financiera adaptada a España (PSI-40 → PSI-45)
+
+> **Principio:** el psicólogo no es contable ni quiere serlo. La app debe hacer lo
+> correcto fiscalmente **por defecto** (exención de IVA sanitaria, numeración legal,
+> rectificativas) y explicarlo en lenguaje llano cuando haga falta — nunca exigir que
+> el usuario sepa qué es un "modelo 130" para poder facturar bien.
+> ⚠️ Verificar el calendario normativo vigente al implementar: las fechas de Verifactu
+> han cambiado varias veces.
+
+## 🔴 PSI-40 — Facturación legal española por defecto · Esfuerzo: M · PENDIENTE
+**La base de todo el bloque. Hoy `Invoice` tiene `taxRate` genérico y se puede editar/borrar una factura emitida — ambas cosas son incorrectas en España.**
+- **Exención de IVA sanitaria por defecto** (art. 20.Uno.3º LIVA): `taxRate = 0` con la
+  mención legal obligatoria impresa en la factura ("Operación exenta de IVA…"). El IVA
+  solo se activa manualmente para servicios NO sanitarios (formación, peritajes con
+  matices) con aviso explicativo.
+- **Numeración correlativa sin huecos por serie y año** (`2026-001, 2026-002…`),
+  generada por la app, no editable a mano. Serie separada `R-2026-001` para rectificativas.
+- **Inmutabilidad**: una factura emitida NO se edita ni se borra (coherente con ADR-5);
+  para corregir se emite **rectificativa** (guiada: "¿qué quieres corregir?" → genera la
+  rectificativa con referencia a la original y motivo).
+- **Retención IRPF solo cuando toca**: al facturar a una empresa/profesional (mutua,
+  EAP, clínica) la app pregunta y aplica el 15 % (o 7 % nuevos autónomos) con explicación;
+  a particulares, nunca.
+- Datos obligatorios validados (NIF emisor/receptor cuando aplica, fecha, concepto).
+
+**Aceptación:** una factura nueva sale exenta con la mención legal y el número correlativo
+correcto; corregir una emitida solo es posible vía rectificativa enlazada; los tests
+cubren numeración sin huecos y series.
+
+## 🔴 PSI-41 — Cumplimiento Verifactu (RD 1007/2023) · Esfuerzo: L · PENDIENTE
+**Depende de: PSI-40. Obligatorio para autónomos desde julio 2026 — confirmar calendario y alcance exacto antes de empezar.**
+- Registro de facturación conforme: **hash encadenado** entre facturas (inalterabilidad
+  verificable), huella + timestamp por registro, **QR tributario** en el PDF, log de
+  eventos del sistema de facturación.
+- ⛔ Decisión previa **pendiente del usuario** (registrada con recomendación en
+  `docs/DECISIONES.md` § pendientes): modo "no Verifactu con requisitos" vs. Verifactu
+  con **envío a AEAT** vs. servicio certificado de terceros (coste/beneficio para
+  usuario único). Al resolverla, promoverla a ADR.
+- La cadena de hashes convive con el offline-first: se genera en local al emitir y se
+  sincroniza; una factura no puede emitirse dos veces con el mismo número (idempotencia
+  ya resuelta por IDs cliente + numeración de PSI-40).
+
+**Aceptación:** cada factura emitida lleva QR y hash encadenado con la anterior;
+alterar un registro histórico rompe la verificación de cadena (test); ADR escrito.
+
+## 🟠 PSI-42 — Panel financiero "sin jerga" · Esfuerzo: M · PENDIENTE
+**El corazón de la intuitividad: traducir la fiscalidad a decisiones simples.**
+- Vista "Mis finanzas" en lenguaje llano: **qué he facturado / qué he cobrado / qué me
+  deben** este mes y trimestre; **"reserva para impuestos"** (estimación de IRPF sobre
+  el beneficio, % configurable con default prudente ~20 %).
+- **Calendario fiscal del autónomo sanitario** con avisos como tareas del panel:
+  trimestres del modelo 130 (1-20 abril/julio/octubre, 1-30 enero), renta anual, y 347
+  solo si algún cliente supera 3.005,06 € (la app lo detecta y avisa).
+- Cada concepto con tooltip "¿qué es esto?" en una frase + qué debe hacer el usuario
+  ("esto lo presenta tu gestor; tú solo guarda las facturas").
+- Sin datos suficientes → estados vacíos pedagógicos, nunca un dashboard en blanco.
+
+**Aceptación:** un usuario sin conocimientos sabe, en una pantalla, cuánto apartar para
+impuestos y qué fecha fiscal es la próxima; el aviso del 347 salta con datos de prueba.
+
+## 🟠 PSI-43 — Gastos deducibles + libro de ingresos y gastos · Esfuerzo: M · PENDIENTE
+- Entidad `Expense` (Receta 1 del manual): fecha, concepto, categoría, importe, foto/PDF
+  del justificante (adjunto local + sync).
+- **Categorías precargadas del psicólogo autónomo**: alquiler de consulta, cuota de
+  colegiación, seguro RC, formación/supervisión, cuota de autónomos, software, material —
+  con nota sobre deducibilidad típica ("consúltalo con tu gestor" donde haya matices).
+- **Libro registro de ingresos y gastos** exportable en el formato Excel orientativo de
+  la AEAT — lo que el gestor pide cada trimestre.
+- El beneficio (ingresos − gastos) alimenta la "reserva para impuestos" de PSI-42.
+
+**Aceptación:** registrar un gasto con foto en <30 s; el libro exportado cuadra con
+facturas y gastos del periodo (test de agregación).
+
+## 🟠 PSI-44 — Paquete trimestral para la gestoría · Esfuerzo: S-M · PENDIENTE
+**Depende de: PSI-40, PSI-43. La función que más tiempo real ahorra cada trimestre.**
+- Botón "Cierre del trimestre": genera un ZIP con todas las facturas emitidas (PDF),
+  el libro de ingresos/gastos (Excel/CSV) y un resumen (totales, pendientes de cobro,
+  clientes cercanos al umbral del 347).
+- Envío directo por email al gestor (campo `gestorEmail` en ajustes) o descarga.
+  Este paquete va **sin datos clínicos** — solo nombre/NIF de facturación (minimización
+  RGPD); NO se protege con la contraseña del paciente (ADR-7 no aplica: el destinatario
+  es el gestor). Protección decidida en **ADR-14**: contraseña del profesional (setting)
+  aplicada al Excel del libro; el ZIP no se cifra.
+- Checklist de cierre: facturas sin cobrar, huecos de numeración (no debería haber),
+  gastos sin justificante.
+
+**Aceptación:** un clic produce el ZIP completo del trimestre; el checklist detecta una
+factura impagada y un gasto sin justificante en datos de prueba.
+
+## 🟢 PSI-45 — Cobros sin fricción: bonos, anticipos y recordatorios de pago · Esfuerzo: M · PENDIENTE
+- **Bonos de sesiones** (pack 5/10 con descuento, práctica habitual): se factura el bono
+  al comprarlo y cada cita completada descuenta una sesión (contador visible en ficha y
+  briefing PSI-29); la facturación automática (PSI-14) detecta bono activo y no duplica.
+- **Recordatorio de impago amable y escalonado** (a los 7/21 días, plantilla editable,
+  vía PSI-27 con su consentimiento) — cobrar sin incomodidad de perseguir.
+- Registro de método de cobro (efectivo, Bizum, transferencia, tarjeta) con referencia;
+  marcar pagado desde la propia agenda al completar la cita.
+- (Opcional, fase 2) Link de pago en el recordatorio de cita vía proveedor externo —
+  patrón Receta 6, degrada a `simulated` sin claves.
+
+**Aceptación:** comprar un bono de 5 y completar 2 citas deja saldo 3 sin facturas
+duplicadas (test de idempotencia con billing.ts); el recordatorio de impago se envía
+una sola vez por escalón.
+
+---
+
+## Sugerencia de orden de implementación (nuevos bloques)
+1. **PSI-29** (briefing, barato y de valor inmediato) → 2. **PSI-24** (UI base + Ctrl+K)
+   → 3. **PSI-21** (flujos deterministas + banderas rojas + tracker de criterios, score
+   y gate; requiere PSI-17 del bloque anterior) → 3b. **PSI-48** (triaje híbrido; su
+   parte local no necesita IA y multiplica el valor de PSI-21)
+   → 4. **PSI-25 → PSI-26** (portal + escalas) → 5. **PSI-27 → PSI-28** (automatizaciones)
+   → 6. **PSI-22 (fases A→B) → PSI-23 → PSI-46** (supervisor + catálogo + bucle de
+   aprendizaje; PSI-46 poco después de PSI-22 para no perder el feedback de las primeras
+   semanas de uso) → 7. **PSI-47** (formativo, cuando haya feedback acumulado)
+   → 8. **PSI-30 → PSI-31**. La fase C de PSI-22 (supervisión de sesión) solo tras su ADR.
+
+Del bloque visionario, cuando el anterior esté maduro: **PSI-32** (trayectorias) y
+**PSI-35** (analítica de práctica) son las que definen la app como pionera; **PSI-37**
+(consentimientos firmados) y **PSI-33** (abandono) dan valor inmediato con poco riesgo.
+
+**Bloque financiero: PSI-40 y PSI-41 son de cumplimiento legal, no opcionales** —
+priorizarlos por delante de cualquier feature nueva si se emiten facturas reales con la
+app. Después PSI-42 → PSI-43 → PSI-44 (el ciclo trimestral completo) y PSI-45 al final.
+
+---
+
+## Notas de verificación pendientes
+- **PSI-2**: configurar Resend/Twilio reales y confirmar entrega de un recordatorio (con consentimiento) y bloqueo (sin consentimiento).
+- Probar en navegador real una exportación de **Excel protegido** (`xlsx-populate/browser`) y confirmar que Excel pide la contraseña y abre.
+- Tras aprovisionar Supabase: ejecutar `supabase/schema.sql` (incluye columnas `ai_processing_consent*`), crear usuario, y probar un ciclo completo de sync incluyendo **borrado en otro dispositivo** (PSI-5) y **login/logout** (PSI-3).

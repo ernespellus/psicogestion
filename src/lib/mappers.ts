@@ -1,0 +1,267 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+// Conversión entre los tipos de la app (camelCase) y las filas de Supabase
+// (snake_case). Mantiene un único punto donde vive el mapeo de columnas.
+
+import {
+  Patient, SessionNote, Appointment, Invoice, ClinicalReport,
+  ClinicalTemplate, SystemNotification, Genogram, AuditLogEntry,
+} from "../types";
+
+export type SyncTable =
+  | "patients" | "session_notes" | "appointments" | "invoices"
+  | "reports" | "templates" | "notifications" | "genograms" | "audit_logs";
+
+// --- Patients ---------------------------------------------------------------
+export const patientToRow = (p: Patient) => ({
+  id: p.id,
+  name: p.name,
+  email: p.email || null,
+  phone: p.phone || null,
+  date_of_birth: p.dateOfBirth || null,
+  gender: p.gender || null,
+  dni: p.dni || null,
+  status: p.status,
+  adherence: p.adherence || null,
+  adherence_manual: p.adherenceManual ?? false,
+  custom_fields: p.customFields || {},
+  past_evaluations: p.pastEvaluations || [],
+  diagnoses: p.diagnoses || [],
+  notification_consent: p.notificationConsent ?? false,
+  notification_consent_date: p.notificationConsentDate || null,
+  ai_processing_consent: p.aiProcessingConsent ?? false,
+  ai_processing_consent_date: p.aiProcessingConsentDate || null,
+  treatment_consent: p.treatmentConsent ?? false,
+  treatment_consent_date: p.treatmentConsentDate || null,
+  emergency_contact: p.emergencyContact || null,
+  legal_guardian: p.legalGuardian || null,
+  risk_flags: p.riskFlags || [],
+  treatment_objectives: p.treatmentObjectives || [],
+});
+
+export const rowToPatient = (r: any): Patient => ({
+  id: r.id,
+  name: r.name,
+  email: r.email ?? "",
+  phone: r.phone ?? "",
+  dateOfBirth: r.date_of_birth ?? "",
+  gender: r.gender ?? "",
+  createdAt: r.created_at ?? new Date().toISOString(),
+  status: r.status,
+  dni: r.dni ?? undefined,
+  adherence: r.adherence ?? undefined,
+  adherenceManual: r.adherence_manual ?? false,
+  customFields: r.custom_fields ?? {},
+  pastEvaluations: r.past_evaluations ?? [],
+  diagnoses: r.diagnoses ?? [],
+  notificationConsent: r.notification_consent ?? false,
+  notificationConsentDate: r.notification_consent_date ?? undefined,
+  aiProcessingConsent: r.ai_processing_consent ?? false,
+  aiProcessingConsentDate: r.ai_processing_consent_date ?? undefined,
+  treatmentConsent: r.treatment_consent ?? false,
+  treatmentConsentDate: r.treatment_consent_date ?? undefined,
+  emergencyContact: r.emergency_contact ?? undefined,
+  legalGuardian: r.legal_guardian ?? undefined,
+  riskFlags: r.risk_flags ?? [],
+  treatmentObjectives: r.treatment_objectives ?? [],
+});
+
+// --- Session notes ----------------------------------------------------------
+export const noteToRow = (n: SessionNote) => ({
+  id: n.id,
+  patient_id: n.patientId,
+  date: n.date,
+  duration_minutes: n.durationMinutes,
+  title: n.title,
+  content: n.content,
+  encrypted: n.encrypted,
+  iv: n.iv || null,
+  evolution_score: n.evolutionScore || null,
+  tags: n.tags || [],
+  addenda: n.addenda || [],
+});
+
+export const rowToNote = (r: any): SessionNote => ({
+  id: r.id,
+  patientId: r.patient_id,
+  date: r.date,
+  durationMinutes: r.duration_minutes ?? 50,
+  title: r.title,
+  encrypted: r.encrypted ?? false,
+  content: r.content ?? "",
+  iv: r.iv ?? undefined,
+  evolutionScore: r.evolution_score ?? 0,
+  tags: r.tags ?? [],
+  addenda: r.addenda ?? [],
+});
+
+// --- Appointments -----------------------------------------------------------
+export const appointmentToRow = (a: Appointment) => ({
+  id: a.id,
+  patient_id: a.patientId,
+  patient_name: a.patientName,
+  date: a.date,
+  time: a.time,
+  duration_minutes: a.durationMinutes,
+  status: a.status,
+  notification_sent: a.notificationSent,
+  reminder_sent: a.reminderSent ?? false,
+  notify_email: a.patientNotificationEmail,
+  notify_whatsapp: a.patientNotificationWhatsApp,
+  notes: a.notes || null,
+  clinical_note_id: a.clinicalNoteId || null,
+  recurrence_id: a.recurrenceId || null,
+});
+
+export const rowToAppointment = (r: any): Appointment => ({
+  id: r.id,
+  patientId: r.patient_id,
+  patientName: r.patient_name,
+  date: r.date,
+  time: r.time,
+  durationMinutes: r.duration_minutes ?? 50,
+  status: r.status,
+  notificationSent: r.notification_sent ?? false,
+  reminderSent: r.reminder_sent ?? false,
+  patientNotificationEmail: r.notify_email ?? false,
+  patientNotificationWhatsApp: r.notify_whatsapp ?? false,
+  notes: r.notes ?? undefined,
+  clinicalNoteId: r.clinical_note_id ?? undefined,
+  recurrenceId: r.recurrence_id ?? undefined,
+});
+
+// --- Invoices ---------------------------------------------------------------
+export const invoiceToRow = (i: Invoice) => ({
+  id: i.id,
+  patient_id: i.patientId,
+  patient_name: i.patientName,
+  invoice_number: i.invoiceNumber,
+  issue_date: i.issueDate,
+  due_date: i.dueDate || null,
+  items: i.items || [],
+  subtotal: i.subtotal,
+  tax_rate: i.taxRate,
+  total: i.total,
+  status: i.status,
+  payment_method: i.paymentMethod || null,
+  payment_date: i.paymentDate || null,
+  appointment_id: i.appointmentId || null,
+});
+
+export const rowToInvoice = (r: any): Invoice => ({
+  id: r.id,
+  patientId: r.patient_id,
+  patientName: r.patient_name,
+  invoiceNumber: r.invoice_number,
+  issueDate: r.issue_date,
+  dueDate: r.due_date ?? "",
+  items: r.items ?? [],
+  subtotal: Number(r.subtotal ?? 0),
+  taxRate: Number(r.tax_rate ?? 0),
+  total: Number(r.total ?? 0),
+  status: r.status,
+  paymentMethod: r.payment_method ?? undefined,
+  paymentDate: r.payment_date ?? undefined,
+  appointmentId: r.appointment_id ?? undefined,
+});
+
+// --- Reports ----------------------------------------------------------------
+export const reportToRow = (r: ClinicalReport) => ({
+  id: r.id,
+  patient_id: r.patientId,
+  patient_name: r.patientName,
+  date: r.date,
+  type: r.type,
+  title: r.title,
+  content: r.content,
+  is_draft: r.isDraft,
+});
+
+export const rowToReport = (r: any): ClinicalReport => ({
+  id: r.id,
+  patientId: r.patient_id,
+  patientName: r.patient_name,
+  date: r.date,
+  type: r.type,
+  title: r.title,
+  content: r.content ?? "",
+  isDraft: r.is_draft ?? false,
+});
+
+// --- Templates --------------------------------------------------------------
+export const templateToRow = (t: ClinicalTemplate) => ({
+  id: t.id,
+  name: t.name,
+  description: t.description || null,
+  type: t.type,
+  content: t.content,
+  is_custom: t.isCustom,
+});
+
+export const rowToTemplate = (r: any): ClinicalTemplate => ({
+  id: r.id,
+  name: r.name,
+  description: r.description ?? "",
+  type: r.type,
+  content: r.content ?? "",
+  createdAt: r.created_at ?? new Date().toISOString(),
+  isCustom: r.is_custom ?? true,
+});
+
+// --- Notifications ----------------------------------------------------------
+export const notificationToRow = (n: SystemNotification) => ({
+  id: n.id,
+  recipient_type: n.recipientType,
+  recipient_name: n.recipientName || null,
+  message: n.message,
+  type: n.type,
+  channel: n.channel,
+  status: n.status,
+  date: n.date,
+});
+
+export const rowToNotification = (r: any): SystemNotification => ({
+  id: r.id,
+  recipientType: r.recipient_type,
+  recipientName: r.recipient_name ?? "",
+  message: r.message,
+  type: r.type,
+  date: r.date,
+  channel: r.channel,
+  status: r.status,
+});
+
+// --- Genograms --------------------------------------------------------------
+export const genogramToRow = (g: Genogram) => ({
+  patient_id: g.patientId,
+  nodes: g.nodes || [],
+  links: g.links || [],
+});
+
+export const rowToGenogram = (r: any): Genogram => ({
+  patientId: r.patient_id,
+  nodes: r.nodes ?? [],
+  links: r.links ?? [],
+});
+
+// --- Audit logs -------------------------------------------------------------
+export const auditToRow = (a: AuditLogEntry) => ({
+  id: a.id,
+  patient_id: a.patientId || null,
+  patient_name: a.patientName || null,
+  action: a.action,
+  details: a.details || null,
+  timestamp: a.timestamp,
+});
+
+export const rowToAudit = (r: any): AuditLogEntry => ({
+  id: r.id,
+  timestamp: r.timestamp ?? new Date().toISOString(),
+  patientId: r.patient_id ?? "",
+  patientName: r.patient_name ?? "",
+  action: r.action,
+  details: r.details ?? "",
+});

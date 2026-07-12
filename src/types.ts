@@ -1,0 +1,274 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+export interface EvaluationResult {
+  instrument: string;
+  rawScore: number;
+  maxScore?: number;
+  severity?: string;
+  percentile?: number;
+}
+
+export interface PastEvaluation {
+  id: string;
+  patientId: string;
+  date: string;
+  tests: string;
+  status: "pendiente" | "pasado";
+  observations?: string;
+  description?: string;
+  scores?: string;
+  /** Resultados estructurados por instrumento (PSI-17). Opcional: las evaluaciones
+   *  antiguas solo tienen `tests`/`scores` en texto libre y se siguen mostrando. */
+  results?: EvaluationResult[];
+}
+
+export interface GenogramNode {
+  id: string;
+  name: string;
+  gender: "masculino" | "femenino" | "otro";
+  isIndex: boolean;
+  isDeceased: boolean;
+  birthYear?: string;
+  deathYear?: string;
+  age?: string;
+  role: "paciente" | "padre" | "madre" | "pareja" | "hijo" | "hija" | "hermano" | "hermana" | "abuelo_paterno" | "abuela_paterna" | "abuelo_materno" | "abuela_materna" | "otro";
+  x?: number;
+  y?: number;
+}
+
+export interface GenogramLink {
+  id: string;
+  from: string;
+  to: string;
+  type: "matrimonio" | "pareja_no_casada" | "separacion" | "divorcio" | "muy_unidos" | "conflictivo" | "fusionados_conflictivos" | "distante" | "pobre_conflictivo";
+  dateLabel?: string;
+}
+
+export interface Genogram {
+  patientId: string;
+  nodes: GenogramNode[];
+  links: GenogramLink[];
+}
+
+export interface PatientDiagnosis {
+  id: string;
+  code: string;
+  name: string;
+  validatedWithTests: boolean;
+  testsAdministered?: string[];
+  date: string;
+  sessionNoteId?: string;
+  // Ciclo de vida clínico del diagnóstico. Sin valor se trata como "activo"
+  // (compatibilidad con diagnósticos creados antes de este campo).
+  status?: "activo" | "remision" | "resuelto";
+  closedDate?: string; // fecha de paso a remisión/resuelto
+  isPrimary?: boolean; // diagnóstico principal (para informes de prórroga)
+}
+
+// Persona de contacto vinculada al paciente (emergencias o tutor legal de menores).
+export interface LinkedContact {
+  name: string;
+  phone: string;
+  relationship?: string; // p. ej. "Madre", "Cónyuge"
+}
+
+// Objetivo del plan de tratamiento, con seguimiento de estado.
+export interface TreatmentObjective {
+  id: string;
+  text: string;
+  status: "pendiente" | "en_curso" | "logrado";
+  createdDate: string;   // YYYY-MM-DD
+  achievedDate?: string; // fecha en que se marcó como logrado
+}
+
+// Alertas de riesgo clínico predefinidas (visibles en cabecera de ficha).
+export const RISK_FLAGS = [
+  "Riesgo autolítico",
+  "Riesgo heteroagresivo",
+  "Alerta judicial",
+  "Vulnerabilidad social",
+] as const;
+
+export interface Patient {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  dateOfBirth: string;
+  gender: string;
+  createdAt: string;
+  status: "active" | "inactive";
+  // Custom configurable clinical fields (e.g. "Motivo de consulta", "Antecedentes")
+  customFields: Record<string, string>; 
+  dni?: string;
+  adherence?: "Alta" | "Media" | "Baja";
+  // Si es true, `adherence` fue fijada a mano y NO debe sobrescribirse con el
+  // cálculo automático (basado en asistencia real) que corre la Agenda.
+  adherenceManual?: boolean;
+  pastEvaluations?: PastEvaluation[];
+  diagnoses?: PatientDiagnosis[];
+  // Consentimiento EXCLUSIVO para el envío de notificaciones (email/WhatsApp).
+  // No condiciona la creación de notas clínicas ni el resto de la ficha.
+  notificationConsent?: boolean;
+  notificationConsentDate?: string;
+  // Consentimiento EXPLÍCITO para el procesamiento de datos del paciente con IA
+  // (Google Gemini). Sin él, NO se envían datos a la IA: solo está disponible la
+  // generación de informes 100% local mediante plantillas (RGPD, base legal).
+  aiProcessingConsent?: boolean;
+  aiProcessingConsentDate?: string;
+  // Consentimiento informado de TRATAMIENTO psicológico (obligatorio, distinto
+  // del consentimiento de notificaciones o del de IA). Ley 41/2002 / Código
+  // Deontológico art. 25.
+  treatmentConsent?: boolean;
+  treatmentConsentDate?: string;
+  // Contacto de emergencia (relevante en salud mental) y tutor legal (menores).
+  emergencyContact?: LinkedContact;
+  legalGuardian?: LinkedContact;
+  // Alertas de riesgo clínico activas (ver RISK_FLAGS), visibles en cabecera.
+  riskFlags?: string[];
+  // Plan de tratamiento: objetivos con seguimiento de estado.
+  treatmentObjectives?: TreatmentObjective[];
+}
+
+// Adenda a una nota clínica ya guardada: las notas no se editan (integridad de
+// la historia clínica), pero se pueden anexar correcciones/ampliaciones fechadas.
+export interface NoteAddendum {
+  id: string;
+  date: string; // fecha-hora ISO de la adenda
+  encrypted: boolean;
+  content: string; // Plaintext o Ciphertext hex
+  iv?: string;
+}
+
+export interface SessionNote {
+  id: string;
+  patientId: string;
+  date: string;
+  durationMinutes: number;
+  title: string;
+  // If encrypted is true, the content is encrypted as ciphertext
+  encrypted: boolean;
+  content: string; // Plaintext or Ciphertext hex
+  iv?: string; // Initialization vector for AES-GCM
+  evolutionScore: number; // 1-10 slider for patient improvement
+  tags: string[]; // e.g. "Ansiedad", "Cognitivo-Conductual", "TCC", "Duelo"
+  addenda?: NoteAddendum[];
+}
+
+export interface Appointment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  durationMinutes: number;
+  status: "scheduled" | "in_progress" | "completed" | "canceled" | "no_show";
+  notificationSent: boolean;
+  patientNotificationEmail: boolean;
+  patientNotificationWhatsApp: boolean;
+  notes?: string;
+  clinicalNoteId?: string; // Links to SessionNote if created
+  // Recordatorio automático 24-48h antes (lo gestiona el scheduler del servidor).
+  reminderSent?: boolean;
+  // Serie de citas recurrentes (id compartido por todas las ocurrencias generadas juntas).
+  recurrenceId?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  patientId: string;
+  patientName: string;
+  action: "cita_agendada" | "sesion_iniciada" | "sesion_finalizada" | "nota_guardada" | "nota_modificada" | "notificacion_pendiente" | string;
+  details: string;
+}
+
+export interface InvoiceItem {
+  description: string;
+  quantity: number;
+  price: number;
+}
+
+export interface Invoice {
+  id: string;
+  patientId: string;
+  patientName: string;
+  invoiceNumber: string; // e.g., F-2026-001
+  issueDate: string;
+  dueDate: string;
+  items: InvoiceItem[];
+  subtotal: number;
+  taxRate: number; // e.g., 21 for 21% IVA (or 0 if exempt, as psychology is often exempt in Spain)
+  total: number;
+  status: "unpaid" | "paid" | "overdue";
+  paymentMethod?: "transfer" | "cash" | "card" | "bizum";
+  paymentDate?: string;
+  // Cita origen si la factura se generó automáticamente al completar la sesión.
+  appointmentId?: string;
+}
+
+export interface ClinicalReport {
+  id: string;
+  patientId: string;
+  patientName: string;
+  date: string;
+  type: "evaluation" | "extension" | "progress"; // Tipo de informe: Evaluación, Prórroga o Evolución
+  title: string;
+  content: string; // Report content markdown/text
+  isDraft: boolean;
+}
+
+export interface ClinicalTemplate {
+  id: string;
+  name: string;
+  description: string;
+  type: "evaluation" | "extension" | "progress" | "custom";
+  content: string;
+  createdAt: string;
+  isCustom: boolean;
+}
+
+export interface SystemNotification {
+  id: string;
+  recipientType: "patient" | "doctor";
+  recipientName: string;
+  message: string;
+  type: "appointment_reminder" | "invoice_payment" | "session_evolution" | "psychometric_decline";
+  date: string;
+  channel: "email" | "whatsapp" | "system";
+  status: "sent" | "pending" | "failed" | "blocked_no_consent";
+}
+
+// Ajustes de la consulta (incluye la política de retención de datos)
+export interface AppSettings {
+  // Retención legal mínima 5 años (Ley 41/2002). Configurable hasta 25
+  // (p. ej. requisito de la Región de Murcia).
+  retentionYears: number;
+  sessionDurationMin: number;
+  clinicName?: string;
+  collegiateNumber?: string;
+  // Precio por defecto de la sesión (€), usado por la facturación automática.
+  defaultSessionPrice?: number;
+  // Horario laboral de la consulta, usado para dibujar la rejilla de la agenda.
+  workDayStartHour?: number; // 0-23, por defecto 9
+  workDayEndHour?: number;   // 0-23, por defecto 20
+  // Días laborables: 0=domingo ... 6=sábado. Por defecto lunes-viernes.
+  workDays?: number[];
+  // Nombres de los campos personalizables de la ficha de paciente (sincronizados
+  // entre dispositivos vía app_settings, en vez de vivir solo en localStorage).
+  customFieldKeys?: string[];
+}
+
+export const RETENTION_MIN_YEARS = 5;
+export const RETENTION_MAX_YEARS = 25;
+
+// Security Configuration
+export interface SecurityConfig {
+  salt: string;
+  passphraseHash?: string; // Used to locally verify key, but actually just checking decrypt of dummy data is safer!
+  dummyEncryptedText?: string; // Encrypted "VERIFIED" to check if password is correct
+  dummyIv?: string;
+}
