@@ -30,6 +30,7 @@ import {
 import { localDB } from "../utils/localDB";
 import { apiFetch } from "../lib/api";
 import { decryptText } from "../utils/crypto";
+import { renderEvaluationsPlaceholder } from "../utils/evaluations";
 import { Patient, SessionNote, ClinicalReport, ClinicalTemplate } from "../types";
 import mammoth from "mammoth";
 import TipTapReportEditor from "./TipTapReportEditor";
@@ -52,6 +53,7 @@ const PLACEHOLDERS = [
   { tag: "{{adherencia}}", label: "Adherencia", desc: "Adherencia clínica", group: "Clínico" },
   { tag: "{{motivo_consulta}}", label: "Motivo Consulta", desc: "Motivo de consulta registrado", group: "Clínico" },
   { tag: "{{diagnostico_cie11}}", label: "CIE-11 Diagnósticos", desc: "Diagnósticos CIE-11 asignados", group: "Clínico" },
+  { tag: "{{evaluaciones}}", label: "Evaluaciones", desc: "Tabla de resultados psicométricos (instrumento, fecha, puntuación, severidad y delta 1ª→última aplicación)", group: "Clínico" },
   { tag: "{{fecha_actual}}", label: "Fecha Actual", desc: "Fecha de hoy", group: "Informe" },
   { tag: "{{total_sesiones}}", label: "Total Sesiones", desc: "Nº de sesiones realizadas", group: "Informe" },
   { tag: "{{notas_sesiones}}", label: "Notas Evolutivas", desc: "Historias clínicas descifradas", group: "Informe" },
@@ -342,7 +344,10 @@ export default function ReportGenerator({ cryptoKey, masterKey }: ReportGenerato
       diagStr = patient.diagnoses.map(d => `- [CIE-11 ${d.code}] ${d.name} (${d.validatedWithTests ? "Validado con pruebas" : "Pendiente de validar"})`).join("\n");
     }
     filled = filled.replace(/\{\{diagnostico_cie11\}\}/g, diagStr);
-    
+
+    // Evaluaciones psicométricas estructuradas (PSI-20)
+    filled = filled.replace(/\{\{evaluaciones\}\}/g, renderEvaluationsPlaceholder(patient.pastEvaluations || []));
+
     // Dates
     filled = filled.replace(/\{\{fecha_actual\}\}/g, new Date().toLocaleDateString("es-ES"));
     
