@@ -870,7 +870,8 @@ export default function PatientDetailsPage({
         observations: evalData.observations,
         description: evalData.description,
         scores: evalData.scores,
-        results: evalData.results
+        results: evalData.results,
+        flowRun: evalData.flowRun
       };
       updatedEvals = [...existingEvals, newEval];
     }
