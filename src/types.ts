@@ -11,6 +11,39 @@ export interface EvaluationResult {
   percentile?: number;
 }
 
+/** Un paso ejecutado de un flujo de decisión clínica (PSI-21, ADR-11). */
+export interface FlowRunStep {
+  stepId: string;
+  question?: string;
+  instrument?: string;
+  /** Respuesta/puntuación introducida en este paso (paso-pregunta o total de instrumento). */
+  answer?: string | number;
+  /** Ids de criterios diagnósticos que este paso aporta como evidencia (tracker de hipótesis). */
+  evidences?: string[];
+}
+
+/** Recorrido completo guardado de un flujo de decisión clínica (PSI-21, ADR-11). */
+export interface FlowRun {
+  flowId: string;
+  flowTitle: string;
+  /** Versión de `knowledge/` con la que se ejecutó (src/generated/knowledgeVersion.ts). */
+  knowledgeVersion: string;
+  /** Versión de la fórmula de `hypothesisScore` con la que se calcularon los % (ADR-15). */
+  scoreVersion: string;
+  steps: FlowRunStep[];
+  recommendations?: { text: string; source: string }[];
+  hypotheses?: {
+    id: string;
+    label: string;
+    score: number;
+    metCriteria: string[];
+    missingCriteria: string[];
+  }[];
+  redFlags?: { id: string; label: string; source: string; action: string }[];
+  /** Reservado para el triaje híbrido de motivo de consulta (PSI-48) — no se rellena aún. */
+  triage?: unknown;
+}
+
 export interface PastEvaluation {
   id: string;
   patientId: string;
@@ -23,6 +56,8 @@ export interface PastEvaluation {
   /** Resultados estructurados por instrumento (PSI-17). Opcional: las evaluaciones
    *  antiguas solo tienen `tests`/`scores` en texto libre y se siguen mostrando. */
   results?: EvaluationResult[];
+  /** Recorrido de un flujo de decisión clínica guardado con esta evaluación (PSI-21, ADR-11). */
+  flowRun?: FlowRun;
 }
 
 export interface GenogramNode {

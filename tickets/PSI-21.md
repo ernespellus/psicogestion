@@ -5,7 +5,7 @@ modelo: opus
 fase: 2
 prioridad: alta
 depende_de: [PSI-17]
-estado: en_curso
+estado: implementado
 ---
 
 # Contexto
