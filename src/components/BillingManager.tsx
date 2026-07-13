@@ -8,7 +8,8 @@ import { DollarSign, FileSpreadsheet, Plus, Trash2, Check, CreditCard, RefreshCw
 import { localDB } from "../utils/localDB";
 import { Invoice, Patient } from "../types";
 import { exportProtectedXlsx, deriveExportPassword, exportPasswordHint } from "../utils/protectedExport";
-import { nextInvoiceNumber, markOverdueInvoices } from "../utils/billing";
+import { markOverdueInvoices } from "../utils/billing";
+import { nextInvoiceNumber } from "../utils/invoicing";
 
 export default function BillingManager() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
