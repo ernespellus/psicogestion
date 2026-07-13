@@ -1,0 +1,194 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+// Asistente de evaluación guiada (PSI-21c). Estrena `src/features/evaluaciones/`
+// (ARQUITECTURA.md §7). Conduce un `DecisionFlow` compilado desde `knowledge/` paso a
+// paso, muestra banderas rojas en cuanto aparecen (sin IA, sin conexión) y al terminar
+// guarda el recorrido como `PastEvaluation` reutilizando `handleSaveEvaluation` de
+// `PatientDetailsPage.tsx` (vía la prop `onSaveEvaluation`) — nunca duplica esa lógica.
+//
+// Fuera de alcance (ver diseño aprobado de PSI-21): nada de Gemini/IA, nada de triaje
+// (PSI-48), nada de intervenciones (PSI-23).
+
+import React, { useEffect, useState } from "react";
+import { Brain, ArrowRight, Check, X } from "lucide-react";
+import type { Patient, PastEvaluation } from "../../types";
+import { DECISION_FLOWS } from "../../utils/decisionFlows";
+import { getInstrumentSeries } from "../../utils/evaluations";
+import { toISODateLocal } from "../../utils/billing";
+import { useDecisionFlow } from "./useDecisionFlow";
+import RedFlagBanner from "./RedFlagBanner";
+
+interface DecisionFlowAssistantProps {
+  patient: Patient;
+  onSaveEvaluation: (evaluation: Partial<PastEvaluation>) => void;
+  onClose: () => void;
+}
+
+function formatDDMM(isoDate: string): string {
+  const d = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export default function DecisionFlowAssistant({ patient, onSaveEvaluation, onClose }: DecisionFlowAssistantProps) {
+  const [flowId, setFlowId] = useState<string | undefined>(undefined);
+  const [inputValue, setInputValue] = useState("");
+
+  const {
+    flow,
+    currentStepId,
+    terminated,
+    redFlags,
+    recommendations,
+    submitStep,
+    buildResults,
+    buildFlowRun,
+    reset,
+  } = useDecisionFlow(flowId);
+
+  useEffect(() => {
+    setInputValue("");
+  }, [currentStepId]);
+
+  const currentStep = flow && currentStepId ? flow.steps[currentStepId] : undefined;
+
+  // "Usar resultado del DD/MM" (diseño aprobado 21c): si hay una aplicación previa
+  // reciente del mismo instrumento en la ficha del paciente, ofrecer prellenar.
+  const priorSeries = currentStep?.instrument
+    ? getInstrumentSeries(patient.pastEvaluations ?? [], currentStep.instrument)
+    : [];
+  const priorResult = priorSeries[priorSeries.length - 1];
+
+  const handleSelectFlow = (id: string) => {
+    setFlowId(id);
+    reset();
+  };
+
+  const handleSubmit = () => {
+    const value = Number(inputValue);
+    if (Number.isNaN(value)) return;
+    submitStep({ score: value });
+  };
+
+  const finalizeSave = () => {
+    const flowRun = buildFlowRun();
+    onSaveEvaluation({
+      date: toISODateLocal(),
+      tests: flow?.title ?? "Evaluación guiada",
+      status: "pasado",
+      results: buildResults(),
+      flowRun,
+      observations: recommendations.map(r => r.text).join(" "),
+    });
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 backdrop-blur-sm">
+      <div className="bg-white dark:bg-slate-900 rounded-lg w-full max-w-lg p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex justify-between items-center pb-2.5 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-1.5">
+            <Brain className="h-4.5 w-4.5 text-teal-600" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display">
+              Evaluación Guiada (Flujo de Decisión Clínica)
+            </h3>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Selección de flujo */}
+        {!flow && (
+          <div className="space-y-2">
+            <p className="text-xs text-slate-500">Elige el flujo de decisión clínica a seguir para {patient.name}:</p>
+            {DECISION_FLOWS.map(f => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => handleSelectFlow(f.id)}
+                className="w-full text-left p-3 border border-slate-200 dark:border-slate-800 rounded-md hover:bg-teal-50/55 hover:border-teal-300 dark:hover:bg-teal-950/20 dark:hover:border-teal-900 cursor-pointer transition-all"
+              >
+                <span className="font-bold text-xs block text-slate-800 dark:text-slate-200">{f.title}</span>
+                <span className="text-[9px] text-slate-400 font-mono">{f.source}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Paso en curso */}
+        {flow && !terminated && currentStep && (
+          <div className="space-y-3">
+            <RedFlagBanner flags={redFlags} />
+
+            <div className="space-y-1.5">
+              <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                {currentStep.instrument ? `Puntuación total ${currentStep.instrument}` : currentStep.question}
+              </label>
+              <input
+                type="number"
+                value={inputValue}
+                onChange={e => setInputValue(e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-200 dark:border-slate-800 rounded-md text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-1 focus:ring-teal-500 font-mono"
+                placeholder="Introduce la puntuación"
+              />
+
+              {priorResult && (
+                <button
+                  type="button"
+                  onClick={() => setInputValue(String(priorResult.rawScore))}
+                  className="text-[10px] font-semibold text-teal-600 hover:text-teal-700"
+                >
+                  Usar resultado del {formatDDMM(priorResult.date)} ({priorResult.rawScore})
+                </button>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-2.5 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={inputValue === ""}
+                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded text-xs flex items-center gap-1 font-semibold"
+              >
+                <span>Siguiente</span>
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Resumen final */}
+        {flow && terminated && (
+          <div className="space-y-3">
+            <RedFlagBanner flags={redFlags} />
+
+            <div className="space-y-1.5">
+              <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Recomendaciones</h4>
+              {recommendations.map((r, i) => (
+                <div key={i} className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-md border border-slate-100 dark:border-slate-800">
+                  <p className="text-xs text-slate-700 dark:text-slate-300">{r.text}</p>
+                  <p className="text-[9px] text-slate-400 font-mono italic">Fuente: {r.source}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end pt-2.5 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={finalizeSave}
+                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs flex items-center gap-1 font-semibold"
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>Finalizar y guardar evaluación</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

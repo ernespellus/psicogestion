@@ -45,6 +45,7 @@ import PatientEvaluationsTable from "./patient-details/PatientEvaluationsTable";
 import ClinicalNotesList from "./patient-details/ClinicalNotesList";
 import PatientAuditLog from "./patient-details/PatientAuditLog";
 import PsychometricChart from "./patient-details/PsychometricChart";
+import { DecisionFlowAssistant } from "../features/evaluaciones";
 
 interface PatientDetailsPageProps {
   patientId: string;
@@ -101,6 +102,8 @@ export default function PatientDetailsPage({
   const [wizardInitialStep, setWizardInitialStep] = useState<number | undefined>(undefined);
   // Confirmación de borrado de evaluación (modal propio, con aviso de diagnósticos vinculados).
   const [deletingEvaluation, setDeletingEvaluation] = useState<PastEvaluation | null>(null);
+  // Asistente de evaluación guiada (PSI-21c): flujo de decisión clínica determinista.
+  const [showDecisionFlowAssistant, setShowDecisionFlowAssistant] = useState(false);
 
   // New session state
   const [newSession, setNewSession] = useState({
@@ -1871,6 +1874,18 @@ export default function PatientDetailsPage({
                 }}
               />
 
+              {/* Evaluación guiada (PSI-21c): flujo de decisión clínica determinista,
+                  alternativa al wizard libre de arriba cuando se quiere seguir un
+                  protocolo paso a paso (PHQ-9/GAD-7 → severidad → banderas rojas). */}
+              <div className="flex justify-end -mt-2">
+                <button
+                  onClick={() => setShowDecisionFlowAssistant(true)}
+                  className="px-2 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-teal-950/30 dark:hover:text-teal-300 text-slate-600 dark:text-slate-300 rounded text-[10px] font-semibold cursor-pointer transition-colors"
+                >
+                  Evaluación guiada
+                </button>
+              </div>
+
               {/* Evolución psicométrica (PSI-18): una gráfica por instrumento
                   con al menos 2 aplicaciones "pasado" registradas. */}
               {Array.from(new Set(
@@ -1966,6 +1981,15 @@ export default function PatientDetailsPage({
         initialStep={wizardInitialStep}
         onSave={handleSaveEvaluation}
       />
+
+      {/* --- Decision Flow Assistant Modal (PSI-21c) --- */}
+      {showDecisionFlowAssistant && (
+        <DecisionFlowAssistant
+          patient={patient}
+          onSaveEvaluation={handleSaveEvaluation}
+          onClose={() => setShowDecisionFlowAssistant(false)}
+        />
+      )}
 
       {/* --- Register Session Modal --- */}
       {showSessionModal && (
