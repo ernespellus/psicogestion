@@ -3,12 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// Barrel de la feature `evaluaciones` (PSI-21c). Primera feature en `src/features/`
-// (ARQUITECTURA.md §7): componente(s) + hook + lógica de UI del asistente de
-// evaluación guiada. El motor puro sigue en `src/utils/decisionFlows.ts` y
-// `src/utils/redFlags.ts` — esta carpeta solo conduce React sobre él.
+// Barrel de la feature `evaluaciones` (PSI-21c/21d). Primera feature en
+// `src/features/` (ARQUITECTURA.md §7): componente(s) + hook + lógica de UI del
+// asistente de evaluación guiada. El motor puro sigue en `src/utils/decisionFlows.ts`
+// y `src/utils/redFlags.ts` — esta carpeta solo conduce React sobre él.
 
 export { default as DecisionFlowAssistant } from "./DecisionFlowAssistant";
 export { default as RedFlagBanner } from "./RedFlagBanner";
+export { default as HypothesisPanel } from "./HypothesisPanel";
+export { default as DiagnosisCloseGate, shouldRequireDiagnosisGate, HIGH_SCORE_THRESHOLD, MIN_HIGH_SCORE_HYPOTHESES } from "./DiagnosisCloseGate";
 export { useDecisionFlow } from "./useDecisionFlow";
 export type { HypothesisState, CriterionState, UseDecisionFlowResult } from "./useDecisionFlow";

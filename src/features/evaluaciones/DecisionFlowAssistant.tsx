@@ -18,8 +18,11 @@ import type { Patient, PastEvaluation } from "../../types";
 import { DECISION_FLOWS } from "../../utils/decisionFlows";
 import { getInstrumentSeries } from "../../utils/evaluations";
 import { toISODateLocal } from "../../utils/billing";
+import { localDB } from "../../utils/localDB";
 import { useDecisionFlow } from "./useDecisionFlow";
 import RedFlagBanner from "./RedFlagBanner";
+import HypothesisPanel from "./HypothesisPanel";
+import DiagnosisCloseGate, { shouldRequireDiagnosisGate, HIGH_SCORE_THRESHOLD } from "./DiagnosisCloseGate";
 
 interface DecisionFlowAssistantProps {
   patient: Patient;
@@ -36,12 +39,14 @@ function formatDDMM(isoDate: string): string {
 export default function DecisionFlowAssistant({ patient, onSaveEvaluation, onClose }: DecisionFlowAssistantProps) {
   const [flowId, setFlowId] = useState<string | undefined>(undefined);
   const [inputValue, setInputValue] = useState("");
+  const [showGate, setShowGate] = useState(false);
 
   const {
     flow,
     currentStepId,
     terminated,
     redFlags,
+    hypotheses,
     recommendations,
     submitStep,
     buildResults,
@@ -84,6 +89,32 @@ export default function DecisionFlowAssistant({ patient, onSaveEvaluation, onClo
       observations: recommendations.map(r => r.text).join(" "),
     });
     onClose();
+  };
+
+  const handleFinishClick = () => {
+    if (shouldRequireDiagnosisGate(hypotheses, redFlags)) {
+      setShowGate(true);
+      return;
+    }
+    finalizeSave();
+  };
+
+  // Gate reflexivo de cierre de diagnóstico (PSI-21d): confirmar con alertas
+  // activas queda registrado en audit_logs (RGPD, trazabilidad de decisiones
+  // sobre datos de salud).
+  const handleGateConfirm = () => {
+    const avisos = [
+      ...redFlags.map(f => f.label),
+      ...hypotheses.filter(h => h.score >= HIGH_SCORE_THRESHOLD).map(h => `${h.label} (${h.score}%)`),
+    ];
+    localDB.addAuditLog({
+      patientId: patient.id,
+      patientName: patient.name,
+      action: "diagnostico_confirmado_con_alertas",
+      details: `Cierre de evaluación guiada (${flow?.title ?? flowId}) confirmado con avisos activos: ${avisos.join("; ")}.`,
+    });
+    setShowGate(false);
+    finalizeSave();
   };
 
   return (
@@ -176,10 +207,12 @@ export default function DecisionFlowAssistant({ patient, onSaveEvaluation, onClo
               ))}
             </div>
 
+            <HypothesisPanel hypotheses={hypotheses} redFlags={redFlags} />
+
             <div className="flex justify-end pt-2.5 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
-                onClick={finalizeSave}
+                onClick={handleFinishClick}
                 className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs flex items-center gap-1 font-semibold"
               >
                 <Check className="h-3.5 w-3.5" />
@@ -189,6 +222,15 @@ export default function DecisionFlowAssistant({ patient, onSaveEvaluation, onClo
           </div>
         )}
       </div>
+
+      {showGate && (
+        <DiagnosisCloseGate
+          hypotheses={hypotheses}
+          redFlags={redFlags}
+          onConfirm={handleGateConfirm}
+          onCancel={() => setShowGate(false)}
+        />
+      )}
     </div>
   );
 }
