@@ -5,7 +5,7 @@ modelo: opus
 fase: 5
 prioridad: alta
 depende_de: []
-estado: en_curso
+estado: implementado
 ---
 
 # Contexto
@@ -19,20 +19,22 @@ bloqueado por decisión pendiente del usuario).
 
 ## Tareas
 
-- [ ] `src/utils/invoicing.ts` (nuevo, +test — aquí vive TODA la lógica):
-      `nextInvoiceNumber(invoices, series, year)` pura, formato `2026-001`
-      correlativo sin huecos por serie+año; serie `R-` para rectificativas.
-      Número asignado al EMITIR, no al crear borrador (introducir estado `draft`
-      si no existe).
-- [ ] Exención de IVA sanitaria por defecto (art. 20.Uno.3º LIVA): `taxRate = 0`
-      + `legalNote` impresa en el PDF. Activar IVA = acción explícita con aviso.
-- [ ] Inmutabilidad: emitida no se edita ni borra (UI bloquea); "Corregir" abre
+- [x] `src/utils/invoicing.ts` (nuevo, +test — aquí vive TODA la lógica):
+      `nextInvoiceNumber(invoices, series, year)` pura, correlativo sin huecos
+      por serie+año (formato `F-2026-001`, ver hallazgo de diseño sobre el
+      prefijo de serie); serie `R-` para rectificativas. Número asignado al
+      EMITIR, no al crear borrador (estado `draft` introducido).
+- [x] Exención de IVA sanitaria por defecto (art. 20.Uno.3º LIVA): `taxRate = 0`
+      + `legalNote` impresa en el PDF. Activar IVA = acción explícita (toggle
+      con aviso) en `BillingManager.tsx`.
+- [x] Inmutabilidad: emitida no se edita ni borra (UI bloquea); "Corregir" abre
       flujo de rectificativa por sustitución (ADR-12): serie R, importes completos,
       `rectifies` + motivo obligatorio; la original se marca `rectifiedBy` y se
       excluye de totales.
-- [ ] Retención IRPF: receptor empresa/profesional → preguntar y aplicar
-      `withholdingRate` (15/7 %) con explicación; particulares nunca.
-- [ ] `types.ts` (`Invoice`: `series?, rectifies?, rectifiedBy?,
+- [x] Retención IRPF: receptor empresa/profesional → preguntar y aplicar
+      `withholdingRate` (15/7 %) con explicación; particulares nunca (checkbox
+      "receptor profesional/empresa" desmarcada por defecto).
+- [x] `types.ts` (`Invoice`: `series?, rectifies?, rectifiedBy?,
       rectificationReason?, legalNote?, withholdingRate?`) → `schema.sql`
       (migración idempotente) → `mappers.ts` → `BillingManager.tsx` + modal de
       factura de la ficha → `src/utils/billing.ts` (facturación automática usa
@@ -40,14 +42,44 @@ bloqueado por decisión pendiente del usuario).
 
 ## Criterios de aceptación (verificables)
 
-- [ ] Tests de numeración: sin huecos, series separadas, cambio de año.
-- [ ] Una factura nueva sale exenta con la mención legal y el número correlativo
-      correcto.
-- [ ] Editar/borrar una emitida es imposible en la UI; corregir solo vía
-      rectificativa enlazada (original marcada `rectifiedBy`, excluida de totales).
-- [ ] Test de idempotencia con `billing.ts` (facturación automática no duplica
-      y usa la numeración legal).
-- [ ] `npm run lint` y `npm test` en verde.
+- [x] Tests de numeración: sin huecos, series separadas, cambio de año.
+      (`src/utils/invoicing.test.ts`, 16 tests — incluye numeración F-/R-,
+      cambio de año y robustez frente a borrados de drafts).
+- [x] Una factura nueva sale exenta con la mención legal y el número correlativo
+      correcto. (`BillingManager.tsx`: nace `draft` sin número; "Emitir" llama a
+      `issueInvoice` → asigna `F-<año>-NNN` vía `nextInvoiceNumber`; `legalNote`
+      = `IVA_EXEMPTION_NOTE` por defecto, mostrado en `InvoicePrintModal` con
+      `invoice.legalNote ?? IVA_EXEMPTION_NOTE`). Verificación manual en
+      navegador pendiente (crear → emitir → imprimir/PDF).
+- [x] Editar/borrar una emitida es imposible en la UI; corregir solo vía
+      rectificativa enlazada (original marcada `rectifiedBy`, excluida de
+      totales). (`BillingManager.tsx`: botones Emitir/Borrar solo se renderizan
+      si `isEditable(inv)`; emitidas muestran "Corregir" → modal con motivo
+      obligatorio → `buildRectificativa`, guarda original + rectificativa).
+      Verificación manual en navegador pendiente.
+- [x] Test de idempotencia con `billing.ts` (facturación automática no duplica
+      y usa la numeración legal). (`src/utils/billing.test.ts`, 6 tests en
+      verde sin cambios — `createInvoiceForCompletedAppointment` sigue
+      importando `nextInvoiceNumber` de `invoicing.ts`).
+- [x] `npm run lint` y `npm test` en verde. (`tsc --noEmit` sin errores;
+      `npx vitest run` → 12 archivos, 128 tests en verde).
+
+### Notas de la sub-entrega 40c/40d (verificación manual pendiente en navegador)
+
+- Toggle "Aplicar IVA (solo servicios no sanitarios)" y casilla de receptor
+  profesional/empresa (retención IRPF 15/7%) añadidos al formulario de nueva
+  factura y al modal de rectificativa.
+- Badges "Borrador" / "Rectificada" / "Rectificativa" en la tabla de
+  `BillingManager`.
+- Totales de `BillingManager`, `DashboardView` y `patientDossier.ts` (ficha
+  del paciente) filtran por `isCountableForTotals` (excluyen borradores y
+  originales rectificadas).
+- `InvoicePrintModal`: línea de IVA real si `taxRate>0`, línea de retención
+  IRPF si `withholdingRate`, bloque "Factura rectificativa de la factura
+  {rectifies} — Motivo: …" cuando `invoice.rectifies` está presente.
+- Pendiente de verificar a mano en el navegador: flujo completo
+  crear→emitir→cobrar→corregir, y que el PDF impreso muestre correctamente
+  las líneas nuevas (queda para la etapa de VERIFICACIÓN del pipeline).
 
 ## Notas para el agente
 
