@@ -84,7 +84,9 @@ export default function BillingManager() {
       status: "draft",
       paymentMethod,
       series: DEFAULT_SERIES,
-      legalNote: taxRate === 0 ? IVA_EXEMPTION_NOTE : undefined,
+      // Exención sanitaria por defecto; si se aplica IVA (servicio no sanitario)
+      // no hay mención legal de exención que imprimir.
+      legalNote: taxRate === 0 ? IVA_EXEMPTION_NOTE : "",
       withholdingRate: withholding,
     };
 

@@ -10,6 +10,7 @@
 import { localDB } from "./localDB";
 import { decryptText } from "./crypto";
 import { createProtectedPdf, deriveExportPassword } from "./protectedExport";
+import { isCountableForTotals } from "./invoicing";
 
 interface DossierData {
   patient: any;
@@ -51,7 +52,12 @@ async function gatherDossier(patientId: string, cryptoKey: CryptoKey): Promise<D
   const appointments = localDB.getAppointments()
     .filter(a => a.patientId === patientId)
     .sort((a, b) => a.date.localeCompare(b.date));
-  const invoices = localDB.getInvoices().filter(i => i.patientId === patientId);
+  // Ficha legal del paciente: excluye borradores y facturas rectificadas
+  // (sustituidas) de los agregados — solo cuentan los documentos legales
+  // vigentes (isCountableForTotals, PSI-40).
+  const invoices = localDB.getInvoices()
+    .filter(i => i.patientId === patientId)
+    .filter(isCountableForTotals);
   const reports = localDB.getReports().filter(r => r.patientId === patientId);
 
   return { patient, notes, appointments, invoices, reports };

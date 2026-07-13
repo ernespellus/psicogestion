@@ -29,6 +29,7 @@ import {
 import { localDB } from "../utils/localDB";
 import { Patient, Appointment, Invoice, SystemNotification, SessionNote } from "../types";
 import { deriveKey, encryptText, decryptText, generateSalt } from "../utils/crypto";
+import { isCountableForTotals } from "../utils/invoicing";
 import MasterKeyRotationModal from "./MasterKeyRotationModal";
 
 interface DashboardViewProps {
@@ -254,12 +255,13 @@ export default function DashboardView({ onNavigate, masterKey, onKeyRotated }: D
   const activePatientsCount = patients.filter(p => p.status === "active").length;
   const pendingAppointments = appointments.filter(a => a.status === "scheduled");
   
-  // Billing calculations
-  const totalInvoicedThisMonth = invoices
+  // Billing calculations (excluye borradores y facturas rectificadas — PSI-40)
+  const countableInvoices = invoices.filter(isCountableForTotals);
+  const totalInvoicedThisMonth = countableInvoices
     .filter(i => i.status === "paid")
     .reduce((sum, curr) => sum + curr.total, 0);
-  
-  const pendingCollection = invoices
+
+  const pendingCollection = countableInvoices
     .filter(i => i.status === "unpaid")
     .reduce((sum, curr) => sum + curr.total, 0);
 
@@ -298,7 +300,7 @@ export default function DashboardView({ onNavigate, masterKey, onKeyRotated }: D
     : 0;
 
   // Ingresos cobrados este mes (por fecha de pago, o de emisión si no consta)
-  const paidThisMonth = invoices
+  const paidThisMonth = countableInvoices
     .filter(i => i.status === "paid" && inThisMonth(i.paymentDate || i.issueDate))
     .reduce((sum, curr) => sum + curr.total, 0);
 

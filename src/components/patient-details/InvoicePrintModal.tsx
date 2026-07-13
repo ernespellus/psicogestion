@@ -1,6 +1,7 @@
 import React from "react";
 import { Printer, X } from "lucide-react";
 import { Invoice, Patient } from "../../types";
+import { IVA_EXEMPTION_NOTE } from "../../utils/invoicing";
 
 interface InvoicePrintModalProps {
   invoice: Invoice;
@@ -116,10 +117,23 @@ export default function InvoicePrintModal({ invoice, patient, onClose }: Invoice
                   <span>Subtotal:</span>
                   <span>{invoice.subtotal.toFixed(2)}€</span>
                 </div>
-                <div className="flex justify-between text-slate-500">
-                  <span>IVA (0% - Exento):</span>
-                  <span>0.00€</span>
-                </div>
+                {invoice.taxRate > 0 ? (
+                  <div className="flex justify-between text-slate-500">
+                    <span>IVA ({invoice.taxRate}%):</span>
+                    <span>{(invoice.subtotal * (invoice.taxRate / 100)).toFixed(2)}€</span>
+                  </div>
+                ) : (
+                  <div className="flex justify-between text-slate-500">
+                    <span>IVA (0% - Exento):</span>
+                    <span>0.00€</span>
+                  </div>
+                )}
+                {!!invoice.withholdingRate && (
+                  <div className="flex justify-between text-slate-500">
+                    <span>Retención IRPF (−{invoice.withholdingRate}%):</span>
+                    <span>−{(invoice.subtotal * (invoice.withholdingRate / 100)).toFixed(2)}€</span>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-slate-200 pt-1.5 text-xs font-bold text-slate-900">
                   <span>Total Factura:</span>
                   <span>{invoice.total.toFixed(2)}€</span>
@@ -127,13 +141,21 @@ export default function InvoicePrintModal({ invoice, patient, onClose }: Invoice
               </div>
             </div>
 
+            {/* Bloque de rectificativa (ADR-12): referencia a la factura original */}
+            {invoice.rectifies && (
+              <div className="p-3 bg-indigo-50 border border-indigo-150 rounded-lg text-[9px] text-indigo-700 leading-normal space-y-1 print:bg-transparent print:border print:border-indigo-300 print:p-2">
+                <p className="font-semibold">Factura rectificativa de la factura {invoice.rectifies}</p>
+                {invoice.rectificationReason && <p>Motivo: {invoice.rectificationReason}</p>}
+              </div>
+            )}
+
             {/* Legal regulatory notes in Spain */}
-            <div className="p-3 bg-slate-50 border border-slate-150 rounded-lg text-[9px] text-slate-500 leading-normal space-y-1 print:bg-transparent print:border-none print:p-0">
-              <p className="font-semibold text-slate-700">Régimen Fiscal Aplicable:</p>
-              <p>
-                Factura exenta de IVA según el <strong>Artículo 20.Uno.3º de la Ley 37/1992 del IVA</strong>. Los servicios de psicología clínica prestados por profesionales sanitarios colegiados con fines de diagnóstico, prevención y tratamiento de patologías están exentos de la aplicación de dicho impuesto.
-              </p>
-            </div>
+            {(invoice.legalNote ?? IVA_EXEMPTION_NOTE) && (
+              <div className="p-3 bg-slate-50 border border-slate-150 rounded-lg text-[9px] text-slate-500 leading-normal space-y-1 print:bg-transparent print:border-none print:p-0">
+                <p className="font-semibold text-slate-700">Régimen Fiscal Aplicable:</p>
+                <p>{invoice.legalNote ?? IVA_EXEMPTION_NOTE}</p>
+              </div>
+            )}
 
             {/* Stamp/Signature block */}
             <div className="pt-6 flex justify-between items-end text-[10px]">
