@@ -30,6 +30,7 @@ import {
   FileText,
   CalendarPlus,
   ArrowUpCircle,
+  ClipboardList,
 } from "lucide-react";
 import { localDB } from "../utils/localDB";
 import { Appointment, Patient, SessionNote } from "../types";
@@ -40,6 +41,7 @@ import { encryptText } from "../utils/crypto";
 import { downloadAppointmentICS } from "../utils/ics";
 import VoiceSchedulerAssistant from "./VoiceSchedulerAssistant";
 import MiniMonthCalendar from "./MiniMonthCalendar";
+import SessionBriefing from "./SessionBriefing";
 
 interface ProfessionalAgendaProps {
   cryptoKey: CryptoKey | null;
@@ -129,6 +131,9 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
 
   // Hueco liberado al cancelar: sugerencia de pacientes que podrían adelantarse.
   const [freedSlot, setFreedSlot] = useState<{ app: Appointment; candidates: Appointment[] } | null>(null);
+
+  // Briefing pre-sesión (PSI-29): paciente para el que se está mostrando el modal "Preparar sesión".
+  const [briefingPatientId, setBriefingPatientId] = useState<string | null>(null);
 
   // El aviso general de agenda desaparece solo a los pocos segundos.
   useEffect(() => {
@@ -686,6 +691,15 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
 
                               {/* Acciones rápidas */}
                               <div className="flex items-center gap-1 pt-1 border-t border-slate-200/40 dark:border-slate-700/40">
+                                {isToday && (
+                                  <button
+                                    onClick={() => setBriefingPatientId(app.patientId)}
+                                    className="p-1.5 text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 rounded-lg cursor-pointer transition-all"
+                                    title="Preparar sesión (briefing pre-sesión)"
+                                  >
+                                    <ClipboardList className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
                                 {isOpen && (
                                   <>
                                     <button
@@ -1339,6 +1353,15 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
             </button>
           </div>
         </div>
+      )}
+
+      {/* Briefing pre-sesión (PSI-29): última nota, tendencia, objetivos, evaluaciones y avisos */}
+      {briefingPatientId && (
+        <SessionBriefing
+          patientId={briefingPatientId}
+          cryptoKey={cryptoKey}
+          onClose={() => setBriefingPatientId(null)}
+        />
       )}
     </div>
   );
