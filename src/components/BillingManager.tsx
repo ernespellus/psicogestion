@@ -6,10 +6,21 @@
 import React, { useState, useEffect } from "react";
 import { DollarSign, FileSpreadsheet, Plus, Trash2, Check, CreditCard, RefreshCw, Filter, ShieldCheck, Download, AlertCircle } from "lucide-react";
 import { localDB } from "../utils/localDB";
-import { Invoice, Patient } from "../types";
+import { Invoice, InvoiceItem, Patient } from "../types";
 import { exportProtectedXlsx, deriveExportPassword, exportPasswordHint } from "../utils/protectedExport";
 import { markOverdueInvoices } from "../utils/billing";
-import { nextInvoiceNumber } from "../utils/invoicing";
+import {
+  DEFAULT_SERIES,
+  STANDARD_IVA_RATE,
+  IVA_EXEMPTION_NOTE,
+  computeInvoiceTotals,
+  isEditable,
+  isIssued,
+  isRectified,
+  isCountableForTotals,
+  issueInvoice,
+  buildRectificativa,
+} from "../utils/invoicing";
 
 export default function BillingManager() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -17,13 +28,25 @@ export default function BillingManager() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "unpaid" | "overdue">("all");
 
-  // New Invoice Form
+  // New Invoice Form (nace en borrador — PSI-40)
   const [selectedPatientId, setSelectedPatientId] = useState("");
   const [itemDescription, setItemDescription] = useState("Sesión de Psicoterapia Individual");
   const [sessionPrice, setSessionPrice] = useState(60);
   const [sessionCount, setSessionCount] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState<"transfer" | "bizum" | "card" | "cash">("transfer");
-  const [status, setStatus] = useState<"paid" | "unpaid">("unpaid");
+  const [applyIva, setApplyIva] = useState(false);
+  const [isProfessionalRecipient, setIsProfessionalRecipient] = useState(false);
+  const [withholdingRate, setWithholdingRate] = useState<15 | 7>(15);
+
+  // Rectificativa (corrección de una factura ya emitida — ADR-12)
+  const [rectifyTarget, setRectifyTarget] = useState<Invoice | null>(null);
+  const [rectifyDescription, setRectifyDescription] = useState("");
+  const [rectifyQuantity, setRectifyQuantity] = useState(1);
+  const [rectifyPrice, setRectifyPrice] = useState(0);
+  const [rectifyReason, setRectifyReason] = useState("");
+  const [rectifyApplyIva, setRectifyApplyIva] = useState(false);
+  const [rectifyIsProfessional, setRectifyIsProfessional] = useState(false);
+  const [rectifyWithholdingRate, setRectifyWithholdingRate] = useState<15 | 7>(15);
 
   useEffect(() => {
     loadData();
@@ -41,26 +64,28 @@ export default function BillingManager() {
     const patient = patients.find(p => p.id === selectedPatientId);
     if (!patient) return;
 
-    const subtotal = sessionCount * sessionPrice;
-    const taxRate = 0; // Exempt by clinical psychology regulations in Spain (Article 20.Uno.3º Ley IVA)
-    const total = subtotal;
+    const items: InvoiceItem[] = [{ description: itemDescription, quantity: sessionCount, price: sessionPrice }];
+    const taxRate = applyIva ? STANDARD_IVA_RATE : 0;
+    const withholding = isProfessionalRecipient ? withholdingRate : undefined;
+    const totals = computeInvoiceTotals(items, { taxRate, withholdingRate: withholding });
 
-    const invoiceNumber = nextInvoiceNumber(invoices);
-
+    // Nace en borrador (draft): sin número de factura hasta que se emita.
     const newInv: Invoice = {
       id: `inv-${Date.now()}`,
       patientId: selectedPatientId,
       patientName: patient.name,
-      invoiceNumber,
+      invoiceNumber: "",
       issueDate: new Date().toISOString().split("T")[0],
       dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0], // 14 days due
-      items: [{ description: itemDescription, quantity: sessionCount, price: sessionPrice }],
-      subtotal,
+      items,
+      subtotal: totals.subtotal,
       taxRate,
-      total,
-      status: status as any,
+      total: totals.total,
+      status: "draft",
       paymentMethod,
-      paymentDate: status === "paid" ? new Date().toISOString().split("T")[0] : undefined,
+      series: DEFAULT_SERIES,
+      legalNote: taxRate === 0 ? IVA_EXEMPTION_NOTE : undefined,
+      withholdingRate: withholding,
     };
 
     localDB.saveInvoice(newInv);
@@ -72,7 +97,17 @@ export default function BillingManager() {
     setItemDescription("Sesión de Psicoterapia Individual");
     setSessionPrice(60);
     setSessionCount(1);
-    setStatus("unpaid");
+    setApplyIva(false);
+    setIsProfessionalRecipient(false);
+    setWithholdingRate(15);
+  };
+
+  const handleIssue = (id: string) => {
+    const inv = invoices.find(i => i.id === id);
+    if (!inv || !isEditable(inv)) return;
+    const issued = issueInvoice(inv, invoices);
+    localDB.saveInvoice(issued);
+    loadData();
   };
 
   const handleMarkAsPaid = (id: string, method: any) => {
@@ -90,23 +125,63 @@ export default function BillingManager() {
   };
 
   const handleDelete = (id: string) => {
+    const inv = invoices.find(i => i.id === id);
+    if (!inv || !isEditable(inv)) return; // solo se borran borradores; emitidas son inmutables
     if (confirm("¿Estás seguro de que deseas borrar esta factura?")) {
       localDB.deleteInvoice(id);
       loadData();
     }
   };
 
-  // Exportaci\u00F3n a Excel (.xlsx) PROTEGIDO con contrase\u00F1a.
+  const openRectifyModal = (inv: Invoice) => {
+    const firstItem = inv.items[0];
+    setRectifyTarget(inv);
+    setRectifyDescription(firstItem?.description || "");
+    setRectifyQuantity(firstItem?.quantity || 1);
+    setRectifyPrice(firstItem?.price || 0);
+    setRectifyReason("");
+    setRectifyApplyIva((inv.taxRate ?? 0) > 0);
+    setRectifyIsProfessional(!!inv.withholdingRate);
+    setRectifyWithholdingRate((inv.withholdingRate === 7 ? 7 : 15));
+  };
+
+  const handleSubmitRectify = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rectifyTarget || !rectifyReason.trim() || rectifyQuantity <= 0 || rectifyPrice <= 0) return;
+
+    const items: InvoiceItem[] = [{ description: rectifyDescription, quantity: rectifyQuantity, price: rectifyPrice }];
+    const { rectificativa, updatedOriginal } = buildRectificativa(
+      rectifyTarget,
+      {
+        items,
+        reason: rectifyReason.trim(),
+        taxRate: rectifyApplyIva ? STANDARD_IVA_RATE : 0,
+        withholdingRate: rectifyIsProfessional ? rectifyWithholdingRate : undefined,
+      },
+      invoices,
+    );
+
+    localDB.saveInvoice(updatedOriginal);
+    localDB.saveInvoice(rectificativa);
+    loadData();
+    setRectifyTarget(null);
+  };
+
+  // Exportación a Excel (.xlsx) PROTEGIDO con contraseña.
   // Al contener datos de pacientes, se genera UN archivo por paciente, cada uno
-  // cifrado con su propia contrase\u00F1a (3 \u00FAltimos d\u00EDgitos del DNI + iniciales).
+  // cifrado con su propia contraseña (3 últimos dígitos del DNI + iniciales).
+  // Los borradores y las facturas rectificadas (sustituidas) no cuentan como
+  // documentos legales emitidos: se excluyen vía isCountableForTotals (PSI-40).
   const [exportMsg, setExportMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const handleExportXLSX = async () => {
     const headers = ["Numero de Factura", "Paciente", "Fecha Emision", "Fecha Vencimiento", "Concepto", "Cantidad", "Precio Unitario", "Subtotal", "Impuesto (IVA)", "Total Factura", "Estado de Cobro", "Metodo de Pago", "Fecha de Cobro"];
 
-    // Agrupa las facturas visibles por paciente
+    const exportableInvoices = filteredInvoices.filter(isCountableForTotals);
+
+    // Agrupa las facturas visibles (contables) por paciente
     const byPatient = new Map<string, Invoice[]>();
-    filteredInvoices.forEach(i => {
+    exportableInvoices.forEach(i => {
       const arr = byPatient.get(i.patientId) || [];
       arr.push(i);
       byPatient.set(i.patientId, arr);
@@ -163,14 +238,16 @@ export default function BillingManager() {
     return i.status === statusFilter;
   });
 
-  // Calculate aggregates
-  const totalCollected = invoices.filter(i => i.status === "paid").reduce((sum, curr) => sum + curr.total, 0);
-  const totalPending = invoices.filter(i => i.status === "unpaid" || i.status === "overdue").reduce((sum, curr) => sum + curr.total, 0);
+  // Calculate aggregates: solo facturas contables (excluye borradores y
+  // originales rectificadas — isCountableForTotals, PSI-40).
+  const countableInvoices = invoices.filter(isCountableForTotals);
+  const totalCollected = countableInvoices.filter(i => i.status === "paid").reduce((sum, curr) => sum + curr.total, 0);
+  const totalPending = countableInvoices.filter(i => i.status === "unpaid" || i.status === "overdue").reduce((sum, curr) => sum + curr.total, 0);
   const totalOverall = totalCollected + totalPending;
 
   return (
     <div className="space-y-4 font-sans">
-      
+
       {/* Header and exports */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-1.5 border-b border-slate-200 dark:border-slate-800/80">
         <div>
@@ -195,7 +272,7 @@ export default function BillingManager() {
             className="flex-1 sm:flex-none px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-md text-xs font-semibold shadow-xs active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Emitir Factura</span>
+            <span>Nueva Factura (Borrador)</span>
           </button>
         </div>
       </div>
@@ -240,7 +317,7 @@ export default function BillingManager() {
 
       {/* Invoices table with filter */}
       <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-3">
-        
+
         {/* Filters */}
         <div className="flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800/60 pb-2">
           <Filter className="h-3.5 w-3.5 text-slate-400" />
@@ -303,7 +380,26 @@ export default function BillingManager() {
               ) : (
                 filteredInvoices.map((inv) => (
                   <tr key={inv.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                    <td className="py-2 px-3 font-mono font-semibold text-teal-600 dark:text-teal-400 text-[11px]">{inv.invoiceNumber}</td>
+                    <td className="py-2 px-3 font-mono font-semibold text-teal-600 dark:text-teal-400 text-[11px]">
+                      {inv.invoiceNumber || <span className="italic text-slate-400 font-sans">(sin emitir)</span>}
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {isEditable(inv) && (
+                          <span className="px-1.5 py-0.5 rounded-sm text-[8px] uppercase tracking-wider font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            Borrador
+                          </span>
+                        )}
+                        {isRectified(inv) && (
+                          <span className="px-1.5 py-0.5 rounded-sm text-[8px] uppercase tracking-wider font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+                            Rectificada
+                          </span>
+                        )}
+                        {!!inv.rectifies && (
+                          <span className="px-1.5 py-0.5 rounded-sm text-[8px] uppercase tracking-wider font-bold bg-indigo-50 text-indigo-800 dark:bg-indigo-950/20 dark:text-indigo-300">
+                            Rectificativa
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="py-2 px-3 font-bold text-slate-900 dark:text-white text-[11px]">{inv.patientName}</td>
                     <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">{new Date(inv.issueDate).toLocaleDateString("es-ES")}</td>
                     <td className="py-2 px-3 font-bold font-mono text-slate-900 dark:text-white text-[11px]">{inv.total.toFixed(2)}€</td>
@@ -323,13 +419,35 @@ export default function BillingManager() {
                           ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-300"
                           : inv.status === "overdue"
                             ? "bg-orange-50 text-orange-800 dark:bg-orange-950/20 dark:text-orange-300"
-                            : "bg-red-50 text-red-800 dark:bg-red-950/20 dark:text-red-300"
+                            : inv.status === "draft"
+                              ? "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                              : "bg-red-50 text-red-800 dark:bg-red-950/20 dark:text-red-300"
                       }`}>
-                        {inv.status === "paid" ? "Cobrado" : inv.status === "overdue" ? "Vencida" : "Pendiente"}
+                        {inv.status === "paid" ? "Cobrado" : inv.status === "overdue" ? "Vencida" : inv.status === "draft" ? "Borrador" : "Pendiente"}
                       </span>
                     </td>
                     <td className="py-2 px-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        {isEditable(inv) && (
+                          <button
+                            onClick={() => handleIssue(inv.id)}
+                            className="px-1.5 py-0.5 bg-teal-50 hover:bg-teal-100 text-teal-700 dark:bg-teal-950/30 dark:hover:bg-teal-950/50 dark:text-teal-300 border border-teal-200/50 dark:border-teal-900/40 rounded text-[9px] font-semibold cursor-pointer transition-all flex items-center gap-1"
+                            title="Emitir factura (asigna número correlativo)"
+                          >
+                            <Check className="h-3 w-3" />
+                            Emitir
+                          </button>
+                        )}
+                        {isIssued(inv) && !isRectified(inv) && (
+                          <button
+                            onClick={() => openRectifyModal(inv)}
+                            className="px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/30 dark:hover:bg-indigo-950/50 dark:text-indigo-300 border border-indigo-200/50 dark:border-indigo-900/40 rounded text-[9px] font-semibold cursor-pointer transition-all flex items-center gap-1"
+                            title="Corregir mediante factura rectificativa"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            Corregir
+                          </button>
+                        )}
                         {(inv.status === "unpaid" || inv.status === "overdue") && (
                           <div className="flex items-center gap-1">
                             <button
@@ -348,13 +466,15 @@ export default function BillingManager() {
                             </button>
                           </div>
                         )}
-                        <button
-                          onClick={() => handleDelete(inv.id)}
-                          className="p-1 text-slate-400 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer transition-all"
-                          title="Eliminar factura"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {isEditable(inv) && (
+                          <button
+                            onClick={() => handleDelete(inv.id)}
+                            className="p-1 text-slate-400 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer transition-all"
+                            title="Eliminar borrador"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -369,8 +489,8 @@ export default function BillingManager() {
       {showAddModal && (
         <div className="fixed inset-0 bg-black/45 flex items-center justify-center p-4 z-50 overflow-y-auto backdrop-blur-sm">
           <div className="bg-white dark:bg-slate-900 rounded-lg w-full max-w-md p-4.5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-3.5">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display">Emitir Nueva Factura Clínica</h3>
-            
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display">Nueva Factura Clínica (Borrador)</h3>
+
             <form onSubmit={handleCreateInvoice} className="space-y-3">
               <div>
                 <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-0.5">Paciente / Cliente</label>
@@ -424,37 +544,68 @@ export default function BillingManager() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Método de Cobro Sugerido</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  >
-                    <option value="transfer">Transferencia</option>
-                    <option value="bizum">Bizum</option>
-                    <option value="card">Tarjeta de Crédito</option>
-                    <option value="cash">Efectivo</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Estado Inicial</label>
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                  >
-                    <option value="unpaid">Pendiente de Cobro</option>
-                    <option value="paid">Cobrado (Ya pagado)</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Método de Cobro Sugerido</label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as any)}
+                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                >
+                  <option value="transfer">Transferencia</option>
+                  <option value="bizum">Bizum</option>
+                  <option value="card">Tarjeta de Crédito</option>
+                  <option value="cash">Efectivo</option>
+                </select>
               </div>
+
+              <label className="flex items-start gap-2 p-2.5 bg-amber-50 dark:bg-amber-950/20 rounded-lg border border-amber-100 dark:border-amber-900/40 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={applyIva}
+                  onChange={(e) => setApplyIva(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span className="text-[10.5px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                  <span className="font-semibold block">Aplicar IVA (solo servicios NO sanitarios)</span>
+                  Los servicios de psicología clínica están exentos de IVA (Art. 20.Uno.3º Ley IVA). Marca esta
+                  casilla solo si el servicio facturado NO tiene fines de diagnóstico/tratamiento (p. ej. formación,
+                  consultoría). Aplicará el {STANDARD_IVA_RATE}%.
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-150 dark:border-slate-700/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isProfessionalRecipient}
+                  onChange={(e) => setIsProfessionalRecipient(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span className="text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <span className="font-semibold block">El receptor es un profesional o empresa</span>
+                  Si facturas a otro profesional o empresa (no a un particular), debe practicarse retención de IRPF.
+                </span>
+              </label>
+
+              {isProfessionalRecipient && (
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-0.5">Retención IRPF</label>
+                  <select
+                    value={withholdingRate}
+                    onChange={(e) => setWithholdingRate(Number(e.target.value) as 15 | 7)}
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                  >
+                    <option value={15}>15% (general)</option>
+                    <option value={7}>7% (inicio de actividad, primeros 3 años)</option>
+                  </select>
+                </div>
+              )}
 
               <div className="p-3 bg-teal-50 rounded-xl text-[10px] text-teal-800 flex gap-2">
                 <AlertCircle className="h-4.5 w-4.5 text-teal-600 shrink-0" />
-                <span>La factura heredará el régimen exento de IVA por defecto. El subtotal y total coincidirán en {sessionCount * sessionPrice}€</span>
+                <span>
+                  La factura se guardará como <strong>borrador</strong>: podrás revisarla o borrarla antes de
+                  emitirla. Al pulsar «Emitir» se le asignará el número correlativo definitivo.
+                </span>
               </div>
 
               {/* Actions */}
@@ -470,7 +621,130 @@ export default function BillingManager() {
                   type="submit"
                   className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold cursor-pointer transition-colors"
                 >
-                  Generar y Guardar Factura
+                  Guardar Borrador
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Rectify (correction) Modal */}
+      {rectifyTarget && (
+        <div className="fixed inset-0 bg-black/45 flex items-center justify-center p-4 z-50 overflow-y-auto backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-lg w-full max-w-md p-4.5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-3.5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display">
+              Corregir Factura {rectifyTarget.invoiceNumber}
+            </h3>
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Se generará una <strong>factura rectificativa</strong> (serie R-) con los importes completos y
+              correctos. La factura original quedará marcada como rectificada y se excluirá de los totales.
+            </p>
+
+            <form onSubmit={handleSubmitRectify} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Concepto / Descripción del servicio</label>
+                <input
+                  type="text"
+                  required
+                  value={rectifyDescription}
+                  onChange={(e) => setRectifyDescription(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Cantidad</label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    value={rectifyQuantity}
+                    onChange={(e) => setRectifyQuantity(Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Precio Unitario (€)</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="0.01"
+                    value={rectifyPrice}
+                    onChange={(e) => setRectifyPrice(Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-start gap-2 p-2.5 bg-amber-50 dark:bg-amber-950/20 rounded-lg border border-amber-100 dark:border-amber-900/40 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rectifyApplyIva}
+                  onChange={(e) => setRectifyApplyIva(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span className="text-[10.5px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                  <span className="font-semibold block">Aplicar IVA (solo servicios NO sanitarios)</span>
+                  Aplicará el {STANDARD_IVA_RATE}%.
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-150 dark:border-slate-700/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rectifyIsProfessional}
+                  onChange={(e) => setRectifyIsProfessional(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span className="text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <span className="font-semibold block">El receptor es un profesional o empresa</span>
+                  Aplica retención de IRPF.
+                </span>
+              </label>
+
+              {rectifyIsProfessional && (
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-0.5">Retención IRPF</label>
+                  <select
+                    value={rectifyWithholdingRate}
+                    onChange={(e) => setRectifyWithholdingRate(Number(e.target.value) as 15 | 7)}
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                  >
+                    <option value={15}>15% (general)</option>
+                    <option value={7}>7% (inicio de actividad, primeros 3 años)</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Motivo de la rectificación (obligatorio)</label>
+                <textarea
+                  required
+                  value={rectifyReason}
+                  onChange={(e) => setRectifyReason(e.target.value)}
+                  rows={2}
+                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Ej.: error en el importe de la sesión, número de sesiones incorrecto…"
+                />
+              </div>
+
+              {/* Actions */}
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setRectifyTarget(null)}
+                  className="px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  Generar Rectificativa
                 </button>
               </div>
             </form>
