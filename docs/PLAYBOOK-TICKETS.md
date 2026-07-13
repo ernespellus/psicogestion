@@ -267,11 +267,11 @@ Excepción documentada: paquete de gestoría (PSI-44), que no lleva datos clíni
 - **Trampas:** SIN consentimiento de compartición para ESE tercero no se genera la derivación (bloqueo con explicación); la granularidad ya está decidida (ADR-13: por tercero), no re-decidirla.
 - **Verificar:** derivación completa con consentimiento; bloqueo sin él; la alerta de riesgo encabeza el panel con la tarea de contacto.
 
-### PSI-29 — Briefing pre-sesión
+### PSI-29 — Briefing pre-sesión · ✅ HECHO (2026-07-13)
 - **Archivos:** 1) `src/utils/briefing.ts` (+test): `buildBriefing(patientId, localDB-data) → Briefing` pura · 2) componente `SessionBriefing.tsx` · 3) botón en cada cita de hoy en `ProfessionalAgenda.tsx`.
 - **Pasos:** el briefing agrega: última nota (título+resumen — la nota está cifrada: leerla vía el flujo ya desbloqueado, igual que la ficha), evolutionScore reciente + tendencia (delta últimas 3), tareas/objetivos y estado, evaluaciones pendientes/vencidas (PSI-19), avisos (deterioro, factura impagada). Modal o panel lateral desde la agenda; se calcula al abrir, no se persiste.
 - **Trampas:** NO persistir contenido descifrado; si no hay datos de una sección, mostrarla vacía con texto neutro (no ocultarla: el vacío también informa).
-- **Verificar:** desde la agenda de hoy, un clic → briefing completo <1 s; test de `buildBriefing` con un paciente sintético completo y otro vacío.
+- **Verificar:** desde la agenda de hoy, un clic → briefing completo <1 s; test de `buildBriefing` con un paciente sintético completo y otro vacío. **Implementación completada:** 15 tests en `briefing.test.ts` verdes, `tsc --noEmit` limpio, `npm run build` OK. Pendiente: recorrido visual en navegador. Hallazgo MEDIA anotado en ticket: divergencia en criterio de deterioro (nota sin evolutionScore > 0).
 
 ### PSI-30 — Dictado → SOAP con IA
 - **Archivos:** 1) `InteractiveNoteWriter.tsx` (dictado Web Speech API, `lang: "es-ES"`) · 2) `server.ts`: `/api/gemini/structure-note` (P2 + consentimiento como PSI-22) · 3) plantilla SOAP local de fallback.

@@ -444,16 +444,9 @@ una alerta de riesgo crea la tarea de contacto encabezando el panel.
 
 # Bloque: Eficiencia en consulta (PSI-29 → PSI-31)
 
-## 🔴 PSI-29 — Briefing pre-sesión automático · Esfuerzo: S-M · PENDIENTE
-**La mejora de eficiencia con mejor ratio valor/esfuerzo. Sin IA, todo local.**
-- Vista "Preparar sesión" accesible desde cada cita del día: última nota (resumen),
-  evolutionScore reciente + tendencia, tareas asignadas y su estado, evaluaciones
-  pendientes/vencidas (PSI-19), objetivos del plan, avisos (deterioro, impago).
-- Generada al abrir, sin persistencia (lee `localDB`); imprimible/exportable si acaso
-  como PDF protegido.
-
-**Aceptación:** desde la agenda de hoy, un clic muestra el briefing completo de un
-paciente en <1 s sin salir de la vista.
+## ✅ PSI-29 — Briefing pre-sesión automático · Esfuerzo: S-M · HECHO (2026-07-13)
+`src/utils/briefing.ts` + `SessionBriefing.tsx` + botón en `ProfessionalAgenda.tsx`.
+15 tests nuevos (125/125 verdes). Pendiente: recorrido visual en navegador.
 
 ## 🟠 PSI-30 — Notas asistidas: dictado → SOAP con IA · Esfuerzo: L · PENDIENTE
 **Formaliza el ítem del roadmap. Requiere `aiProcessingConsent`; patrón PSI-22.**
