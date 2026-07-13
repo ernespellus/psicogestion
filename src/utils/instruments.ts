@@ -121,6 +121,38 @@ export const INSTRUMENTS: Record<string, Instrument> = {
       { min: 27, max: 54, severity: "Alto" },
     ],
   },
+  // Alta PSI-21b: banderas rojas deterministas (TCA y violencia de pareja) necesitan
+  // estos instrumentos en el catálogo para poder leer su corte desde `results[]`.
+  "EAT-26": {
+    acronym: "EAT-26",
+    name: "Test de Actitudes hacia la Alimentación-26 (cribado de TCA)",
+    maxScore: 78,
+    source: "Gandarillas et al.; García-Campayo (2005) — knowledge/02-evaluacion-pruebas.md",
+    cutoffs: [
+      { min: 0, max: 19, severity: "Por debajo del punto de corte" },
+      { min: 20, max: 78, severity: "Por encima del punto de corte — riesgo clínico" },
+    ],
+  },
+  "SCOFF": {
+    acronym: "SCOFF",
+    name: "Cuestionario SCOFF (cribado breve de TCA, 5 ítems sí/no)",
+    maxScore: 5,
+    source: "García-Campayo (2005) — knowledge/02-evaluacion-pruebas.md",
+    cutoffs: [
+      { min: 0, max: 1, severity: "Por debajo del punto de corte" },
+      { min: 2, max: 5, severity: "Por encima del punto de corte — riesgo clínico" },
+    ],
+  },
+  "CTS-2": {
+    acronym: "CTS-2",
+    name: "Escala de Tácticas de Conflicto Revisada (cribado de violencia de pareja)",
+    maxScore: 100,
+    source: "Loinaz et al. — knowledge/02-evaluacion-pruebas.md; knowledge/protocolos/pareja.md",
+    cutoffs: [
+      { min: 0, max: 0, severity: "Sin indicadores" },
+      { min: 1, max: 100, severity: "Indicadores de violencia — contraindica terapia de pareja conjunta" },
+    ],
+  },
 };
 
 /** Severidad calculada a partir de la puntuación bruta y los puntos de corte del instrumento. */
