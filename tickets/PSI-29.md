@@ -86,3 +86,19 @@ sin persistencia. Todo local, sin IA.
   "Preparar sesión" desde una cita de hoy, medir que aparece en <1s, revisar
   las 5 secciones con datos reales y con paciente sin historial), sin
   herramienta de navegador en este entorno.
+
+## Hallazgos de revisión (2026-07-13, anotados — no corregidos)
+
+- **MEDIA** `src/utils/briefing.ts:133-138` — la detección de deterioro diverge
+  de `localDB.checkClinicalDecline` (localDB.ts:565-570): el briefing compara
+  las 2 notas más recientes tal cual, mientras `checkClinicalDecline` busca la
+  última nota previa **con `evolutionScore > 0`**. Si la penúltima nota está sin
+  puntuar (score 0), el briefing muestra "Sin avisos" aunque el sistema sí lanzó
+  la alerta de deterioro. Sugerencia: replicar el criterio (saltar notas sin
+  puntuación).
+- **BAJA** `src/utils/briefing.ts:20` — `DECLINE_THRESHOLD = 3` duplicado
+  respecto a `localDB.checkClinicalDecline`; extraer a fuente única.
+- **BAJA** `src/components/SessionBriefing.tsx:130,206,211` —
+  `new Date(iso).toLocaleDateString("es-ES")` interpreta `YYYY-MM-DD` como UTC;
+  en husos al oeste de UTC mostraría el día anterior (no afecta al despliegue
+  actual en España).
