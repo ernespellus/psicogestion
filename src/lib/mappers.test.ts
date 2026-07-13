@@ -4,8 +4,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { patientToRow, rowToPatient, appointmentToRow, rowToAppointment } from "./mappers";
-import { Patient, Appointment } from "../types";
+import { patientToRow, rowToPatient, appointmentToRow, rowToAppointment, invoiceToRow, rowToInvoice } from "./mappers";
+import { Patient, Appointment, Invoice } from "../types";
 
 describe("mappers patients", () => {
   it("roundtrip camelCase ↔ snake_case incluyendo consentimientos", () => {
@@ -64,5 +64,61 @@ describe("mappers appointments", () => {
     expect(back.patientNotificationEmail).toBe(true);
     expect(back.patientNotificationWhatsApp).toBe(false);
     expect(back.time).toBe("10:00");
+  });
+});
+
+describe("mappers invoices", () => {
+  it("roundtrip camelCase ↔ snake_case incluyendo campos legales de PSI-40", () => {
+    const inv: Invoice = {
+      id: "inv1",
+      patientId: "p1",
+      patientName: "Sofía",
+      invoiceNumber: "F-2026-002",
+      issueDate: "2026-07-13",
+      dueDate: "2026-07-27",
+      items: [{ description: "Sesión", quantity: 1, price: 60 }],
+      subtotal: 60,
+      taxRate: 0,
+      total: 51,
+      status: "unpaid",
+      series: "F-",
+      rectifies: "inv0",
+      rectifiedBy: "inv2",
+      rectificationReason: "Error en el importe",
+      legalNote: "Factura exenta de IVA según el artículo 20.Uno.3º de la Ley 37/1992 del IVA.",
+      withholdingRate: 15,
+    };
+    const row = invoiceToRow(inv);
+    expect(row.series).toBe("F-");
+    expect(row.rectifies).toBe("inv0");
+    expect(row.rectified_by).toBe("inv2");
+    expect(row.rectification_reason).toBe("Error en el importe");
+    expect(row.legal_note).toBe(inv.legalNote);
+    expect(row.withholding_rate).toBe(15);
+
+    const back = rowToInvoice(row);
+    expect(back.series).toBe("F-");
+    expect(back.rectifies).toBe("inv0");
+    expect(back.rectifiedBy).toBe("inv2");
+    expect(back.rectificationReason).toBe("Error en el importe");
+    expect(back.legalNote).toBe(inv.legalNote);
+    expect(back.withholdingRate).toBe(15);
+  });
+
+  it("campos nuevos ausentes se mapean a undefined (facturas previas a PSI-40)", () => {
+    const back = rowToInvoice({
+      id: "inv-old",
+      patient_id: "p1",
+      patient_name: "Sofía",
+      invoice_number: "F-2025-010",
+      issue_date: "2025-01-01",
+      status: "paid",
+    });
+    expect(back.series).toBeUndefined();
+    expect(back.rectifies).toBeUndefined();
+    expect(back.rectifiedBy).toBeUndefined();
+    expect(back.rectificationReason).toBeUndefined();
+    expect(back.legalNote).toBeUndefined();
+    expect(back.withholdingRate).toBeUndefined();
   });
 });

@@ -8,24 +8,14 @@
 
 import { Appointment, Invoice } from "../types";
 import { localDB } from "./localDB";
+import { nextInvoiceNumber, DEFAULT_SERIES, IVA_EXEMPTION_NOTE } from "./invoicing";
+
+// Re-exportada por compatibilidad: la numeración vive ahora en invoicing.ts (PSI-40).
+export { nextInvoiceNumber };
 
 /** Fecha local en formato YYYY-MM-DD (sin desfase de zona horaria). */
 export function toISODateLocal(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-/**
- * Siguiente número de factura del año: máximo del año actual + 1.
- * Robusto frente a borrados (no depende del número total de facturas).
- */
-export function nextInvoiceNumber(invoices: Invoice[], year: number = new Date().getFullYear()): string {
-  const maxNum = invoices
-    .filter(i => i.invoiceNumber.startsWith(`F-${year}-`))
-    .reduce((max, i) => {
-      const n = parseInt(i.invoiceNumber.split("-")[2], 10);
-      return isNaN(n) ? max : Math.max(max, n);
-    }, 0);
-  return `F-${year}-${String(maxNum + 1).padStart(3, "0")}`;
 }
 
 /**
@@ -72,6 +62,8 @@ export function createInvoiceForCompletedAppointment(app: Appointment): Invoice 
     taxRate: 0, // Exento de IVA (Art. 20.Uno.3º Ley IVA, psicología clínica)
     total: price,
     status: "unpaid",
+    series: DEFAULT_SERIES,
+    legalNote: IVA_EXEMPTION_NOTE,
   };
   return localDB.saveInvoice(invoice);
 }

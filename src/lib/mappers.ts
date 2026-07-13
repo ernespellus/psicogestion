@@ -149,6 +149,12 @@ export const invoiceToRow = (i: Invoice) => ({
   payment_method: i.paymentMethod || null,
   payment_date: i.paymentDate || null,
   appointment_id: i.appointmentId || null,
+  series: i.series || null,
+  rectifies: i.rectifies || null,
+  rectified_by: i.rectifiedBy || null,
+  rectification_reason: i.rectificationReason || null,
+  legal_note: i.legalNote || null,
+  withholding_rate: i.withholdingRate ?? null,
 });
 
 export const rowToInvoice = (r: any): Invoice => ({
@@ -166,6 +172,12 @@ export const rowToInvoice = (r: any): Invoice => ({
   paymentMethod: r.payment_method ?? undefined,
   paymentDate: r.payment_date ?? undefined,
   appointmentId: r.appointment_id ?? undefined,
+  series: r.series ?? undefined,
+  rectifies: r.rectifies ?? undefined,
+  rectifiedBy: r.rectified_by ?? undefined,
+  rectificationReason: r.rectification_reason ?? undefined,
+  legalNote: r.legal_note ?? undefined,
+  withholdingRate: r.withholding_rate != null ? Number(r.withholding_rate) : undefined,
 });
 
 // --- Reports ----------------------------------------------------------------
