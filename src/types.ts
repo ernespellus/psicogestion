@@ -196,18 +196,30 @@ export interface Invoice {
   id: string;
   patientId: string;
   patientName: string;
-  invoiceNumber: string; // e.g., F-2026-001
+  invoiceNumber: string; // e.g., F-2026-001 (vacío "" mientras está en borrador)
   issueDate: string;
   dueDate: string;
   items: InvoiceItem[];
   subtotal: number;
   taxRate: number; // e.g., 21 for 21% IVA (or 0 if exempt, as psychology is often exempt in Spain)
   total: number;
-  status: "unpaid" | "paid" | "overdue";
+  status: "draft" | "unpaid" | "paid" | "overdue";
   paymentMethod?: "transfer" | "cash" | "card" | "bizum";
   paymentDate?: string;
   // Cita origen si la factura se generó automáticamente al completar la sesión.
   appointmentId?: string;
+  // Serie de numeración: "F-" (defecto, ausente = tratar como "F-") | "R-" rectificativas.
+  series?: string;
+  // Solo en rectificativas: id de la factura original que corrigen.
+  rectifies?: string;
+  // Marca la factura original: id de la rectificativa que la sustituye (la excluye de totales).
+  rectifiedBy?: string;
+  // Motivo obligatorio de la rectificativa.
+  rectificationReason?: string;
+  // Mención legal impresa en el PDF (p.ej. exención de IVA sanitaria).
+  legalNote?: string;
+  // % de retención IRPF (15 o 7) cuando el receptor es empresa/profesional; ausente = sin retención.
+  withholdingRate?: number;
 }
 
 export interface ClinicalReport {

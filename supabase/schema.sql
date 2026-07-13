@@ -37,6 +37,10 @@ do $$ begin
   create type invoice_status      as enum ('unpaid', 'paid', 'overdue');
 exception when duplicate_object then null; end $$;
 
+-- Migración idempotente: añade 'draft' si el tipo ya existía sin él (despliegues previos).
+-- No puede ir dentro de un bloque transaccional (do $$): sentencia suelta.
+alter type invoice_status add value if not exists 'draft';
+
 do $$ begin
   create type payment_method      as enum ('transfer', 'cash', 'card', 'bizum');
 exception when duplicate_object then null; end $$;
@@ -257,6 +261,13 @@ create table if not exists invoices (
   updated_at      timestamptz not null default now()
 );
 alter table invoices add column if not exists appointment_id text;
+-- PSI-40: facturación legal española (serie, rectificativas, exención IVA, retención IRPF).
+alter table invoices add column if not exists series text;
+alter table invoices add column if not exists rectifies text;
+alter table invoices add column if not exists rectified_by text;
+alter table invoices add column if not exists rectification_reason text;
+alter table invoices add column if not exists legal_note text;
+alter table invoices add column if not exists withholding_rate numeric(5,2);
 drop trigger if exists trg_invoices_updated on invoices;
 create trigger trg_invoices_updated before update on invoices
   for each row execute function set_updated_at();
