@@ -6,13 +6,21 @@
 
 ## Ticket en curso
 
-- PSI-21 y PSI-40 implementándose en worktree. PSI-21: flujos de decisión clínica
-  + banderas rojas + tracker de criterios + score determinista + gate de cierre
-  (sub-entregas 21a + 21b para esta semana); PSI-40: facturación legal española
-  (40a + 40b completadas, pendiente verificación).
+- Ninguno en worktree actualmente. PSI-21 y PSI-40 completados e integrados en `main`
+  el 2026-07-13 (ver "Últimos cambios").
 
 ## Últimos cambios
 
+- 2026-07-13 — **PSI-21** (motor flujos decisión + banderas rojas + tracker criterios
+  + score determinista + gate cierre diagnóstico) HECHO. Completo: 21a (knowledge/ +
+  compilador) + 21b (decisionFlows.ts/redFlags.ts) + 21c (DecisionFlowAssistant + wiring) +
+  21d (HypothesisPanel + DiagnosisCloseGate). Hallazgo ALTA corregido. Pendiente:
+  verificación manual en navegador (recorrido completo PHQ-9=18, ítem9=2 y resultado
+  en informes).
+- 2026-07-13 — **PSI-40** (facturación legal española por defecto) HECHO. Completo:
+  40a (modelo datos) + 40b (invoicing.ts + tests) + 40c (BillingManager + emit/rectify)
+  + 40d (InvoicePrintModal + totales + export). 2 hallazgos MEDIA corregidos. Pendiente:
+  verificación manual en navegador (crear→emitir→cobrar→corregir + PDF correcto).
 - 2026-07-13 — PSI-29 (briefing pre-sesión automático) HECHO. Bloque eficiencia
   en consulta iniciado.
 - 2026-07-12 — PSI-20 (`{{evaluaciones}}` en informes) HECHO. Cierra el bloque
@@ -22,24 +30,49 @@
 
 ## Pendientes de verificación manual
 
-- PSI-29: recorrido visual en navegador (clic en "Preparar sesión" desde cita de
+- **PSI-21**: recorrido visual en navegador (botón "Evaluación guiada" en ficha,
+  completar flujo de depresión con PHQ-9=18 e ítem9=2, verificar banner de riesgo,
+  gate de cierre y resultado en `audit_logs`). 2 BAJA anotadas (no bloqueantes):
+  (1) `useDecisionFlow` recalcula recomendación re-derivando rama vs. usar la guardada
+  en `FlowRunStep` — lógica duplicada; (2) regla `riesgo_suicida_bdi2` en knowledge
+  sin flujo que la dispare (código muerto, relevante para PSI-46).
+- **PSI-40**: recorrido visual en navegador (crear factura→emitir→cobrar→corregir
+  con motivo→rectificativa). Verificar PDF exenta con mención legal, IVA opcional,
+  IRPF, y que rectificativa referencia la original. 4 BAJA anotadas (no bloqueantes):
+  rectificativa nace siempre `unpaid` aunque original `paid`; no se puede rectificar
+  a importe 0; originales rectificadas desaparecen de export Excel/ficha (traza
+  incompleta); rectificativa hereda `dueDate` de original (puede nacer `overdue`).
+- **PSI-29**: recorrido visual en navegador (clic en "Preparar sesión" desde cita de
   hoy, comprobar que aparece en <1 s y 5 secciones se cargan con datos reales);
   hallazgo MEDIA anotado (deterioro del briefing diverge de `localDB.checkClinicalDecline`
   cuando penúltima nota sin `evolutionScore > 0`).
-- PSI-20: recorrido visual en navegador (generación de tabla en informe con datos
+- **PSI-20**: recorrido visual en navegador (generación de tabla en informe con datos
   reales de paciente). 2 MEDIA y 2 BAJA notas anotadas: fechas ISO sin formatear
   a es-ES en tabla; dos evaluaciones misma fecha ocultan delta; HTML sin escape
   en celdas; delta sin dirección clínica.
 
 ## Bloqueos / pendientes de acción externa
 
+- **Worktree residual en `.claude/worktrees/agent-a1e51b0b29095c3cf`** (rama
+  `worktree-agent-a1e51b0b29095c3cf`, base commit `8f5a30b`) con cambios sin comitear
+  de PSI-21 (knowledge/, scripts/, src/generated/). Parece intento duplicado/abandonado.
+  Pendiente revisión/limpieza manual por el usuario — no tocar ni borrar de momento.
 - PSI-2: prueba E2E de recordatorios con cuentas reales Resend/Twilio (requiere
   credenciales del usuario).
 - Supabase: backups automáticos + DPA firmado (checklist RGPD de CLAUDE.md).
 
 ## Siguiente paso sugerido
 
-Pipeline en curso: **PSI-21** (21a + 21b en curso) → PSI-21c/21d; **PSI-40**
-(40a + 40b en verificación) → PSI-40c/40d. Tras cierre: **PSI-48** (triaje
-híbrido, depende PSI-21 local) → **PSI-22** (agente IA, depende PSI-21) →
-**PSI-23** (catálogo intervenciones) → **PSI-46** (bucle aprendizaje).
+PSI-21 y PSI-40 integrados. Próximos candidatos según TICKETS.md (orden de
+dependencias + impacto):
+
+1. **PSI-48** (triaje híbrido: motivo→síntomas→precarga flujos, depende PSI-21,
+   sin IA). Desbloqueará PSI-22 y multiplica valor de PSI-21.
+2. **PSI-22** (agente IA supervisor senior: hipótesis, formulación, plan; depende
+   PSI-21, requiere `aiProcessingConsent`). Fase C pendiente resolución ADR.
+3. **PSI-23** (catálogo intervenciones con evidencia).
+4. **PSI-46** (bucle curación: feedback→knowledge/→tests, depende PSI-22).
+
+Del bloque financiero, si se emiten facturas reales: **PSI-41** (Verifactu, legal
+pero bloqueado por decisión del usuario en DECISIONES.md) → **PSI-42/43/44**
+(panel financiero + gastos + cierre trimestral).

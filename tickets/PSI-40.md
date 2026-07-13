@@ -5,7 +5,8 @@ modelo: opus
 fase: 5
 prioridad: alta
 depende_de: []
-estado: implementado
+estado: hecho
+completado: 2026-07-13
 ---
 
 # Contexto

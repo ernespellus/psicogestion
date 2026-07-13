@@ -206,6 +206,22 @@ Formato: **Contexto → Decisión → Alternativas descartadas → Consecuencias
   crece vía `knowledge/` y el bucle PSI-46; la extracción IA nunca introduce síntomas
   fuera del diccionario (test).
 
+## ADR-17 · Numeración de facturas con prefijo de serie `F-`/`R-` (2026-07)
+
+- **Contexto:** PSI-40 exige numeración correlativa de facturas sin huecos por serie y
+  año. El formato existente es `F-<año>-<secuencial>` (p. ej. `F-2026-001`); se
+  consideró simplificar a `<año>-<secuencial>` a secas.
+- **Decisión:** **conservar el prefijo de serie** — `F-` para facturas estándar, `R-`
+  para rectificativas. La razón: preservar la correlatividad con facturas ya emitidas
+  sin romper la trampa del ticket ("NO renumerar facturas existentes"). El código ya
+  usa `F-2026-001`, y migrando a `2026-001` se perdería la continuidad.
+- **Descartado:** formato numérico puro (`2026-001`) — complica la retrocompatibilidad
+  con facturas preexistentes y viola el principio de no-renumeración.
+- **Consecuencias:** todas las facturas nuevas continúan con serie `F-` (visible en
+  agregados, no es confuso); rectificativas siempre en serie `R-`, claramente
+  diferenciadas. La correlatividad local (sin huecos) es garantizada por
+  `nextInvoiceNumber(invoices, series, year)` con tests.
+
 ---
 
 ## Decisiones PENDIENTES del usuario (no implementar el ticket sin resolverlas)

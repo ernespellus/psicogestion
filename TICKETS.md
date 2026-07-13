@@ -180,7 +180,7 @@ herramienta de automatización en el entorno de implementación).
 > referencias presentes literalmente en `knowledge/`; fuera de eso responde
 > "excede mi base documentada — verificar en la fuente".
 
-## 🔴 PSI-21 — Motor de flujos de decisión clínica (evaluación guiada) · Esfuerzo: L · PENDIENTE (ampliado 2026-07-11)
+## ✅ PSI-21 — Motor de flujos de decisión clínica (evaluación guiada) · Esfuerzo: L · HECHO (2026-07-13)
 **Depende de: PSI-17 (catálogo de instrumentos). Sin IA: determinista, 100% local.**
 - Nuevo `src/utils/decisionFlows.ts`: árboles de decisión **declarativos** (JSON tipado)
   que codifican rutas de evaluación basadas en guías (NICE, APA, GPC del SNS):
@@ -592,7 +592,7 @@ profesional ve el estado; los materiales del catálogo son editables.
 > ⚠️ Verificar el calendario normativo vigente al implementar: las fechas de Verifactu
 > han cambiado varias veces.
 
-## 🔴 PSI-40 — Facturación legal española por defecto · Esfuerzo: M · PENDIENTE
+## ✅ PSI-40 — Facturación legal española por defecto · Esfuerzo: M · HECHO (2026-07-13)
 **La base de todo el bloque. Hoy `Invoice` tiene `taxRate` genérico y se puede editar/borrar una factura emitida — ambas cosas son incorrectas en España.**
 - **Exención de IVA sanitaria por defecto** (art. 20.Uno.3º LIVA): `taxRate = 0` con la
   mención legal obligatoria impresa en la factura ("Operación exenta de IVA…"). El IVA

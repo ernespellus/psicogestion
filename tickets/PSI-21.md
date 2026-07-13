@@ -5,7 +5,8 @@ modelo: opus
 fase: 2
 prioridad: alta
 depende_de: [PSI-17]
-estado: implementado
+estado: hecho
+completado: 2026-07-13
 ---
 
 # Contexto
