@@ -105,9 +105,13 @@ export default function BillingManager() {
   };
 
   const handleIssue = (id: string) => {
-    const inv = invoices.find(i => i.id === id);
+    // Lee el estado fresco de localDB (no el `invoices` del closure de React):
+    // dos emisiones seguidas antes de que el estado se re-renderice verían el
+    // mismo array desactualizado y podrían asignar el mismo número correlativo.
+    const currentInvoices = localDB.getInvoices();
+    const inv = currentInvoices.find(i => i.id === id);
     if (!inv || !isEditable(inv)) return;
-    const issued = issueInvoice(inv, invoices);
+    const issued = issueInvoice(inv, currentInvoices);
     localDB.saveInvoice(issued);
     loadData();
   };
@@ -152,6 +156,9 @@ export default function BillingManager() {
     if (!rectifyTarget || !rectifyReason.trim() || rectifyQuantity <= 0 || rectifyPrice <= 0) return;
 
     const items: InvoiceItem[] = [{ description: rectifyDescription, quantity: rectifyQuantity, price: rectifyPrice }];
+    // Igual que en handleIssue: número correlativo calculado sobre el estado
+    // fresco de localDB, no sobre el `invoices` del closure de React.
+    const currentInvoices = localDB.getInvoices();
     const { rectificativa, updatedOriginal } = buildRectificativa(
       rectifyTarget,
       {
@@ -160,7 +167,7 @@ export default function BillingManager() {
         taxRate: rectifyApplyIva ? STANDARD_IVA_RATE : 0,
         withholdingRate: rectifyIsProfessional ? rectifyWithholdingRate : undefined,
       },
-      invoices,
+      currentInvoices,
     );
 
     localDB.saveInvoice(updatedOriginal);

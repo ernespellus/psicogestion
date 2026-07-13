@@ -72,6 +72,20 @@ export function computeInvoiceTotals(
   return { subtotal, taxAmount, withholdingAmount, total };
 }
 
+/**
+ * Nota legal a imprimir en la factura. Se decide a partir de `taxRate` (dato
+ * numérico, nunca ambiguo) en vez de fiarse de que `legalNote` esté vacío:
+ * tras un roundtrip de sync, `mappers.ts` convierte `"" -> null -> undefined`,
+ * así que un `legalNote: ""` (factura CON IVA, sin mención de exención) se
+ * volvería indistinguible de "sin dato" y caería en el fallback de exención,
+ * imprimiendo IVA y exención de IVA a la vez. Con IVA aplicado (taxRate > 0)
+ * nunca se muestra la mención de exención, tenga o no `legalNote` explícito.
+ */
+export function resolveLegalNote(invoice: Pick<Invoice, "legalNote" | "taxRate">): string {
+  if (invoice.legalNote) return invoice.legalNote;
+  return invoice.taxRate === 0 ? IVA_EXEMPTION_NOTE : "";
+}
+
 /** Emitida: cualquier estado distinto de borrador. */
 export function isIssued(inv: Invoice): boolean {
   return inv.status !== "draft";

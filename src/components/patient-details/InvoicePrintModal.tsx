@@ -1,7 +1,7 @@
 import React from "react";
 import { Printer, X } from "lucide-react";
 import { Invoice, Patient } from "../../types";
-import { IVA_EXEMPTION_NOTE } from "../../utils/invoicing";
+import { resolveLegalNote } from "../../utils/invoicing";
 
 interface InvoicePrintModalProps {
   invoice: Invoice;
@@ -150,10 +150,10 @@ export default function InvoicePrintModal({ invoice, patient, onClose }: Invoice
             )}
 
             {/* Legal regulatory notes in Spain */}
-            {(invoice.legalNote ?? IVA_EXEMPTION_NOTE) && (
+            {resolveLegalNote(invoice) && (
               <div className="p-3 bg-slate-50 border border-slate-150 rounded-lg text-[9px] text-slate-500 leading-normal space-y-1 print:bg-transparent print:border-none print:p-0">
                 <p className="font-semibold text-slate-700">Régimen Fiscal Aplicable:</p>
-                <p>{invoice.legalNote ?? IVA_EXEMPTION_NOTE}</p>
+                <p>{resolveLegalNote(invoice)}</p>
               </div>
             )}
 

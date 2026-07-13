@@ -13,6 +13,7 @@ import {
   isCountableForTotals,
   issueInvoice,
   buildRectificativa,
+  resolveLegalNote,
   DEFAULT_SERIES,
   RECTIFICATIVA_SERIES,
   IVA_EXEMPTION_NOTE,
@@ -175,5 +176,29 @@ describe("buildRectificativa", () => {
     expect(secondCorrection.rectificativa.invoiceNumber).toBe(`R-${YEAR}-002`);
     expect(secondCorrection.updatedOriginal.id).toBe(firstCorrection.rectificativa.id);
     expect(secondCorrection.updatedOriginal.rectifiedBy).toBe(secondCorrection.rectificativa.id);
+  });
+});
+
+describe("resolveLegalNote", () => {
+  it("con IVA aplicado (taxRate > 0) y legalNote vacío, NO muestra la exención (hallazgo revisión PSI-40)", () => {
+    // Simula el estado tras un roundtrip de sync: mappers.ts convierte
+    // `legalNote: ""` en `null` al guardar y en `undefined` al leer.
+    const afterSyncRoundtrip = makeInvoice(`F-${YEAR}-003`, { taxRate: 21, legalNote: undefined });
+    expect(resolveLegalNote(afterSyncRoundtrip)).toBe("");
+  });
+
+  it("con IVA aplicado y legalNote explícito, respeta el legalNote explícito", () => {
+    const inv = makeInvoice(`F-${YEAR}-004`, { taxRate: 21, legalNote: "Nota personalizada" });
+    expect(resolveLegalNote(inv)).toBe("Nota personalizada");
+  });
+
+  it("sin IVA (taxRate = 0) y sin legalNote explícito, cae al fallback de exención sanitaria", () => {
+    const inv = makeInvoice(`F-${YEAR}-005`, { taxRate: 0, legalNote: undefined });
+    expect(resolveLegalNote(inv)).toBe(IVA_EXEMPTION_NOTE);
+  });
+
+  it("sin IVA y con legalNote explícito (p. ej. tras roundtrip normal), respeta el legalNote", () => {
+    const inv = makeInvoice(`F-${YEAR}-006`, { taxRate: 0, legalNote: IVA_EXEMPTION_NOTE });
+    expect(resolveLegalNote(inv)).toBe(IVA_EXEMPTION_NOTE);
   });
 });
