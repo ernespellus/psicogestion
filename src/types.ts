@@ -304,10 +304,26 @@ export interface SystemNotification {
   recipientType: "patient" | "doctor";
   recipientName: string;
   message: string;
-  type: "appointment_reminder" | "invoice_payment" | "session_evolution" | "psychometric_decline";
+  type: "appointment_reminder" | "invoice_payment" | "session_evolution" | "psychometric_decline" | "portal_action";
   date: string;
   channel: "email" | "whatsapp" | "system";
   status: "sent" | "pending" | "failed" | "blocked_no_consent";
+}
+
+// Token de un solo uso del portal mínimo del paciente (PSI-25): permite
+// confirmar/cancelar/pedir cambio de UNA cita concreta sin sesión de Supabase.
+// Lo genera el servidor al enviar el recordatorio; el cliente solo lo lee
+// (pull) para reflejar el estado en la agenda del profesional.
+export interface PortalToken {
+  id: string;
+  token: string;
+  patientId: string;
+  appointmentId?: string;
+  purpose: "appointment_confirm" | string; // abierto a valores futuros (PSI-26/34/37)
+  expiresAt: string;   // ISO
+  usedAt?: string;     // ISO; ausente = sin usar
+  action?: "confirm" | "cancel" | "reschedule";
+  createdAt: string;
 }
 
 // Ajustes de la consulta (incluye la política de retención de datos)

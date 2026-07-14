@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings } from "../types";
+import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken } from "../types";
 
 // Key for storage
 const STORAGE_KEYS = {
@@ -19,6 +19,7 @@ const STORAGE_KEYS = {
   AUDIT_LOGS: "psico_audit_logs",
   SETTINGS: "psico_app_settings",
   OUTBOX: "psico_sync_outbox",
+  PORTAL_TOKENS: "psico_portal_tokens",
 };
 
 // Operación pendiente de sincronizar con Supabase (modo offline-first).
@@ -718,6 +719,24 @@ class LocalDB {
     this.set(STORAGE_KEYS.NOTIFICATIONS, list);
     this.enqueue("notifications", "upsert", notif.id);
     return notif;
+  }
+
+  // --- Portal tokens (PSI-25): solo lectura desde sync (`pullAll`). El
+  // cliente nunca crea/borra tokens en v1 (los genera el servidor al enviar
+  // el recordatorio), así que NO se encola en el outbox.
+  getPortalTokens(): PortalToken[] {
+    return this.get<PortalToken[]>(STORAGE_KEYS.PORTAL_TOKENS, []);
+  }
+
+  savePortalToken(token: PortalToken): void {
+    const list = this.getPortalTokens();
+    const idx = list.findIndex(t => t.id === token.id);
+    if (idx >= 0) {
+      list[idx] = token;
+    } else {
+      list.push(token);
+    }
+    this.set(STORAGE_KEYS.PORTAL_TOKENS, list);
   }
 
   // --- Security Config CRUD ---

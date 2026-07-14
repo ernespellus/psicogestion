@@ -4,8 +4,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { patientToRow, rowToPatient, appointmentToRow, rowToAppointment, invoiceToRow, rowToInvoice } from "./mappers";
-import { Patient, Appointment, Invoice } from "../types";
+import { patientToRow, rowToPatient, appointmentToRow, rowToAppointment, invoiceToRow, rowToInvoice, portalTokenToRow, rowToPortalToken } from "./mappers";
+import { Patient, Appointment, Invoice, PortalToken } from "../types";
 
 describe("mappers patients", () => {
   it("roundtrip camelCase ↔ snake_case incluyendo consentimientos", () => {
@@ -120,5 +120,45 @@ describe("mappers invoices", () => {
     expect(back.rectificationReason).toBeUndefined();
     expect(back.legalNote).toBeUndefined();
     expect(back.withholdingRate).toBeUndefined();
+  });
+});
+
+describe("mappers portal tokens (PSI-25)", () => {
+  it("roundtrip camelCase ↔ snake_case", () => {
+    const t: PortalToken = {
+      id: "tok1",
+      token: "abc123secret",
+      patientId: "p1",
+      appointmentId: "a1",
+      purpose: "appointment_confirm",
+      expiresAt: "2026-07-15T12:00:00.000Z",
+      usedAt: "2026-07-14T10:00:00.000Z",
+      action: "confirm",
+      createdAt: "2026-07-14T09:00:00.000Z",
+    };
+    const row = portalTokenToRow(t);
+    expect(row.patient_id).toBe("p1");
+    expect(row.appointment_id).toBe("a1");
+    expect(row.expires_at).toBe(t.expiresAt);
+    expect(row.used_at).toBe(t.usedAt);
+    expect(row.action).toBe("confirm");
+
+    const back = rowToPortalToken({ ...row, created_at: t.createdAt });
+    expect(back.patientId).toBe("p1");
+    expect(back.appointmentId).toBe("a1");
+    expect(back.purpose).toBe("appointment_confirm");
+    expect(back.usedAt).toBe(t.usedAt);
+    expect(back.action).toBe("confirm");
+  });
+
+  it("campos opcionales ausentes se mapean a undefined", () => {
+    const back = rowToPortalToken({
+      id: "tok2", token: "xyz", patient_id: "p2",
+      purpose: "appointment_confirm",
+      expires_at: "2026-07-20T00:00:00.000Z",
+    });
+    expect(back.appointmentId).toBeUndefined();
+    expect(back.usedAt).toBeUndefined();
+    expect(back.action).toBeUndefined();
   });
 });

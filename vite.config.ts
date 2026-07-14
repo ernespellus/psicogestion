@@ -13,6 +13,12 @@ export default defineConfig(() => {
     },
     build: {
       rollupOptions: {
+        // Multi-entry: `portal.html` (PSI-25) es un bundle React aislado, fuera
+        // del shell autenticado — no debe arrastrar App.tsx/supabaseClient/sync.
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          portal: path.resolve(__dirname, 'portal.html'),
+        },
         output: {
           // Separa las librerías pesadas en chunks propios para que no inflen
           // el bundle inicial y se carguen solo cuando la vista las necesita.
