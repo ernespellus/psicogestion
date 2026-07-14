@@ -29,7 +29,7 @@ import { createInvoiceForCompletedAppointment, toISODateLocal } from "../utils/b
 import { saveEncryptedNote, addEncryptedAddendum } from "../utils/clinicalNotes";
 import { calculateAdherence } from "../utils/scheduling";
 import { exportPatientDossier } from "../utils/patientDossier";
-import { Patient, SessionNote, PastEvaluation, Genogram, Appointment, AuditLogEntry, PatientDiagnosis, Invoice, ClinicalReport, LinkedContact, TreatmentObjective, RISK_FLAGS } from "../types";
+import { Patient, SessionNote, PastEvaluation, Genogram, Appointment, AuditLogEntry, PatientDiagnosis, Invoice, ClinicalReport, LinkedContact, TreatmentObjective, RISK_FLAGS, TriageResult } from "../types";
 import { isValidDNI, looksLikeDNI, findDuplicateByDNI } from "../utils/dni";
 import { findDiagnosesValidatedByEvaluation, getPassedInstrumentDetails, getInstrumentSeries, detectPsychometricDecline } from "../utils/evaluations";
 import { INSTRUMENTS } from "../utils/instruments";
@@ -45,7 +45,7 @@ import PatientEvaluationsTable from "./patient-details/PatientEvaluationsTable";
 import ClinicalNotesList from "./patient-details/ClinicalNotesList";
 import PatientAuditLog from "./patient-details/PatientAuditLog";
 import PsychometricChart from "./patient-details/PsychometricChart";
-import { DecisionFlowAssistant } from "../features/evaluaciones";
+import { DecisionFlowAssistant, MotivoConsultaTriage } from "../features/evaluaciones";
 
 interface PatientDetailsPageProps {
   patientId: string;
@@ -104,6 +104,10 @@ export default function PatientDetailsPage({
   const [deletingEvaluation, setDeletingEvaluation] = useState<PastEvaluation | null>(null);
   // Asistente de evaluación guiada (PSI-21c): flujo de decisión clínica determinista.
   const [showDecisionFlowAssistant, setShowDecisionFlowAssistant] = useState(false);
+  // Triaje de motivo de consulta (PSI-48): flujo + triaje que precargan el asistente
+  // cuando se abre desde "Abrir cribado de {flujo}" en vez del botón genérico.
+  const [flowAssistantInitialFlowId, setFlowAssistantInitialFlowId] = useState<string | undefined>(undefined);
+  const [flowAssistantTriage, setFlowAssistantTriage] = useState<TriageResult | undefined>(undefined);
 
   // New session state
   const [newSession, setNewSession] = useState({
@@ -1220,6 +1224,18 @@ export default function PatientDetailsPage({
                       </p>
                     </div>
 
+                    {/* Triaje de motivo de consulta (PSI-48, ADR-16): matching local
+                        de síntomas siempre + IA opcional con consentimiento; abre el
+                        asistente de flujo de decisión precargado. */}
+                    <MotivoConsultaTriage
+                      patient={patient}
+                      onOpenFlow={(flowId, triage) => {
+                        setFlowAssistantInitialFlowId(flowId);
+                        setFlowAssistantTriage(triage);
+                        setShowDecisionFlowAssistant(true);
+                      }}
+                    />
+
                     <div className="border-t border-slate-100 dark:border-slate-800/65 pt-2.5 space-y-2">
                       <div className="flex justify-between">
                         <span className="text-slate-400">Contacto Teléfono:</span>
@@ -1983,12 +1999,18 @@ export default function PatientDetailsPage({
         onSave={handleSaveEvaluation}
       />
 
-      {/* --- Decision Flow Assistant Modal (PSI-21c) --- */}
+      {/* --- Decision Flow Assistant Modal (PSI-21c; precarga de triaje PSI-48) --- */}
       {showDecisionFlowAssistant && (
         <DecisionFlowAssistant
           patient={patient}
           onSaveEvaluation={handleSaveEvaluation}
-          onClose={() => setShowDecisionFlowAssistant(false)}
+          initialFlowId={flowAssistantInitialFlowId}
+          triage={flowAssistantTriage}
+          onClose={() => {
+            setShowDecisionFlowAssistant(false);
+            setFlowAssistantInitialFlowId(undefined);
+            setFlowAssistantTriage(undefined);
+          }}
         />
       )}
 

@@ -25,7 +25,7 @@ import {
 import { evaluateRedFlags, RedFlag } from "../../utils/redFlags";
 import { KNOWLEDGE_VERSION } from "../../generated/knowledgeVersion";
 import { INSTRUMENTS, scoreToSeverity } from "../../utils/instruments";
-import type { EvaluationResult, FlowRun, FlowRunStep } from "../../types";
+import type { EvaluationResult, FlowRun, FlowRunStep, TriageResult } from "../../types";
 
 export interface CriterionState {
   id: string;
@@ -65,22 +65,33 @@ export interface UseDecisionFlowResult {
   reset: () => void;
 }
 
+export interface UseDecisionFlowOptions {
+  /** Paso sintético de triaje (PSI-48, ADR-16) que precarga evidencias de síntomas
+   *  confirmados por el clínico antes de empezar el flujo. Su `stepId` (`__triage__`)
+   *  nunca colisiona con un stepId real de `knowledge/flows/` — es inocuo para
+   *  `buildResults`/`redFlags`/`recommendations` (verificado en el diseño de PSI-48). */
+  seedStep?: FlowRunStep;
+  /** Triaje que originó este recorrido, para guardarlo en el `FlowRun` (PSI-48). */
+  triage?: TriageResult;
+}
+
 /**
  * Conduce un flujo de decisión clínica (`knowledge/flows/*.flow.md` compilado) paso a
  * paso. Puro por dentro (delega en el motor de `decisionFlows.ts`/`redFlags.ts`);
  * solo React state por fuera. Mismo flujo + mismas respuestas → mismo recorrido.
  */
-export function useDecisionFlow(flowId: string | undefined): UseDecisionFlowResult {
+export function useDecisionFlow(flowId: string | undefined, options?: UseDecisionFlowOptions): UseDecisionFlowResult {
+  const { seedStep, triage } = options ?? {};
   const flow = useMemo(() => (flowId ? getFlow(flowId) : undefined), [flowId]);
-  const [steps, setSteps] = useState<FlowRunStep[]>([]);
+  const [steps, setSteps] = useState<FlowRunStep[]>(seedStep ? [seedStep] : []);
   const [currentStepId, setCurrentStepId] = useState<string | undefined>(flow?.firstStep);
   const [terminated, setTerminated] = useState(false);
 
   const reset = useCallback(() => {
-    setSteps([]);
+    setSteps(seedStep ? [seedStep] : []);
     setCurrentStepId(flow?.firstStep);
     setTerminated(false);
-  }, [flow]);
+  }, [flow, seedStep]);
 
   const submitStep = useCallback(
     (input: StepInput): boolean => {
@@ -198,8 +209,9 @@ export function useDecisionFlow(flowId: string | undefined): UseDecisionFlowResu
         missingCriteria: h.missingCriteria,
       })),
       redFlags,
+      triage,
     };
-  }, [flow, steps, recommendations, hypotheses, redFlags]);
+  }, [flow, steps, recommendations, hypotheses, redFlags, triage]);
 
   return {
     flow,
