@@ -9,13 +9,17 @@
 // guarda el recorrido como `PastEvaluation` reutilizando `handleSaveEvaluation` de
 // `PatientDetailsPage.tsx` (vía la prop `onSaveEvaluation`) — nunca duplica esa lógica.
 //
-// Fuera de alcance (ver diseño aprobado de PSI-21): nada de Gemini/IA, nada de triaje
-// (PSI-48), nada de intervenciones (PSI-23).
+// Extendido en PSI-48c: si viene de un triaje de motivo de consulta (`initialFlowId` +
+// `triage`), salta la selección de flujo y precarga un paso sintético de triaje con
+// las evidencias de los síntomas confirmados (ver `src/utils/triage.ts`,
+// `evidencesForConfirmedSymptoms`). Fuera de alcance: nada de Gemini/IA en este
+// componente (vive en `MotivoConsultaTriage.tsx`), nada de intervenciones (PSI-23).
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Brain, ArrowRight, Check, X } from "lucide-react";
-import type { Patient, PastEvaluation } from "../../types";
-import { DECISION_FLOWS } from "../../utils/decisionFlows";
+import type { FlowRunStep, Patient, PastEvaluation, TriageResult } from "../../types";
+import { DECISION_FLOWS, getFlow } from "../../utils/decisionFlows";
+import { evidencesForConfirmedSymptoms } from "../../utils/triage";
 import { getInstrumentSeries } from "../../utils/evaluations";
 import { toISODateLocal } from "../../utils/billing";
 import { localDB } from "../../utils/localDB";
@@ -28,6 +32,10 @@ interface DecisionFlowAssistantProps {
   patient: Patient;
   onSaveEvaluation: (evaluation: Partial<PastEvaluation>) => void;
   onClose: () => void;
+  /** Flujo a abrir directamente, saltando la selección (PSI-48: viene del triaje). */
+  initialFlowId?: string;
+  /** Triaje de motivo de consulta que originó `initialFlowId` (PSI-48, ADR-16). */
+  triage?: TriageResult;
 }
 
 function formatDDMM(isoDate: string): string {
@@ -36,10 +44,31 @@ function formatDDMM(isoDate: string): string {
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-export default function DecisionFlowAssistant({ patient, onSaveEvaluation, onClose }: DecisionFlowAssistantProps) {
-  const [flowId, setFlowId] = useState<string | undefined>(undefined);
+export default function DecisionFlowAssistant({
+  patient,
+  onSaveEvaluation,
+  onClose,
+  initialFlowId,
+  triage,
+}: DecisionFlowAssistantProps) {
+  const [flowId, setFlowId] = useState<string | undefined>(initialFlowId);
   const [inputValue, setInputValue] = useState("");
   const [showGate, setShowGate] = useState(false);
+
+  // Paso sintético de triaje (PSI-48c): evidencias de los síntomas confirmados que
+  // pertenecen a los criterios del flujo elegido. `stepId: "__triage__"` no colisiona
+  // con ningún stepId real de `knowledge/flows/` — inocuo para
+  // buildResults/redFlags/recommendations (diseño aprobado de PSI-48, riesgo 6).
+  const seedStep: FlowRunStep | undefined = useMemo(() => {
+    if (!triage || !flowId) return undefined;
+    const flowDef = getFlow(flowId);
+    const criterionIds = (flowDef?.criteria ?? []).map(c => c.id);
+    const evidences = evidencesForConfirmedSymptoms(
+      triage.confirmedSymptoms.map(s => s.id),
+      criterionIds,
+    );
+    return { stepId: "__triage__", answer: "triaje", evidences };
+  }, [triage, flowId]);
 
   const {
     flow,
@@ -52,7 +81,7 @@ export default function DecisionFlowAssistant({ patient, onSaveEvaluation, onClo
     buildResults,
     buildFlowRun,
     reset,
-  } = useDecisionFlow(flowId);
+  } = useDecisionFlow(flowId, { seedStep, triage });
 
   useEffect(() => {
     setInputValue("");

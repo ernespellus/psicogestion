@@ -40,8 +40,29 @@ export interface FlowRun {
     missingCriteria: string[];
   }[];
   redFlags?: { id: string; label: string; source: string; action: string }[];
-  /** Reservado para el triaje híbrido de motivo de consulta (PSI-48) — no se rellena aún. */
-  triage?: unknown;
+  /** Triaje híbrido de motivo de consulta que precargó este recorrido (PSI-48, ADR-16). */
+  triage?: TriageResult;
+}
+
+/** Un síntoma confirmado por el clínico en el triaje de motivo de consulta (PSI-48). */
+export interface TriageSymptomRef {
+  id: string;
+  label: string;
+  source: "local" | "ia";
+  frequency?: string;
+  duration?: string;
+}
+
+/**
+ * Resultado del triaje híbrido de motivo de consulta (PSI-48, ADR-16): solo ids/labels
+ * de síntoma confirmados por el clínico + flujos sugeridos. NUNCA el texto del motivo
+ * (ya vive en `patient.customFields["Motivo de Consulta"]`) ni datos de notas clínicas.
+ */
+export interface TriageResult {
+  confirmedSymptoms: TriageSymptomRef[];
+  suggestedFlows: string[];
+  usedAI: boolean;
+  knowledgeVersion: string;
 }
 
 export interface PastEvaluation {

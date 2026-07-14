@@ -12,5 +12,6 @@ export { default as DecisionFlowAssistant } from "./DecisionFlowAssistant";
 export { default as RedFlagBanner } from "./RedFlagBanner";
 export { default as HypothesisPanel } from "./HypothesisPanel";
 export { default as DiagnosisCloseGate, shouldRequireDiagnosisGate, HIGH_SCORE_THRESHOLD, MIN_HIGH_SCORE_HYPOTHESES } from "./DiagnosisCloseGate";
+export { default as MotivoConsultaTriage } from "./MotivoConsultaTriage";
 export { useDecisionFlow } from "./useDecisionFlow";
-export type { HypothesisState, CriterionState, UseDecisionFlowResult } from "./useDecisionFlow";
+export type { HypothesisState, CriterionState, UseDecisionFlowResult, UseDecisionFlowOptions } from "./useDecisionFlow";

@@ -27,6 +27,7 @@ const ROOT = path.resolve(__dirname, "..");
 const KNOWLEDGE_DIR = path.join(ROOT, "knowledge");
 const FLOWS_DIR = path.join(KNOWLEDGE_DIR, "flows");
 const RED_FLAGS_FILE = path.join(KNOWLEDGE_DIR, "red-flags.md");
+const TRIAGE_SYMPTOMS_FILE = path.join(KNOWLEDGE_DIR, "06-triaje-sintomas.md");
 const OUT_DIR = path.join(ROOT, "src", "generated");
 
 class CompileError extends Error {}
@@ -147,6 +148,19 @@ interface RawRedFlagRule {
     | { kind: "answer"; stepId: string; op: "gt" | "gte" | "eq"; value: number }
     | { kind: "resultScore"; instrument: string; op: "gt" | "gte" | "eq"; value: number };
   action: string;
+}
+
+// ---------------------------------------------------------------------------
+// Diccionario de síntomas para el triaje de motivo de consulta (PSI-48, ADR-16)
+// ---------------------------------------------------------------------------
+
+interface RawTriageSymptom {
+  id: string;
+  label: string;
+  synonyms: string[];
+  flows: string[];
+  evidences?: string[];
+  source: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -290,6 +304,63 @@ function compileRedFlags(): RawRedFlagRule[] {
 }
 
 // ---------------------------------------------------------------------------
+// Compilación del diccionario de síntomas para triaje (PSI-48, ADR-16)
+// ---------------------------------------------------------------------------
+
+function compileTriageSymptoms(flows: RawFlow[]): RawTriageSymptom[] {
+  if (!existsSync(TRIAGE_SYMPTOMS_FILE)) fail(`No existe ${relPath(TRIAGE_SYMPTOMS_FILE)}.`);
+  const ctx = relPath(TRIAGE_SYMPTOMS_FILE);
+  const { frontmatter, body } = parseFrontmatterAndYamlBlock(TRIAGE_SYMPTOMS_FILE);
+
+  if (typeof frontmatter.source !== "string" || frontmatter.source.trim() === "") {
+    fail(`${ctx}: frontmatter.source ausente.`);
+  }
+  validateSourceRefs(frontmatter.source, `${ctx} (frontmatter.source)`);
+
+  const data = body as { symptoms?: unknown };
+  if (!Array.isArray(data?.symptoms) || data.symptoms.length === 0) {
+    fail(`${ctx}: falta "symptoms" (lista no vacía) en el bloque yaml.`);
+  }
+
+  const flowsById = new Map(flows.map(f => [f.id, f]));
+  const symptoms = data.symptoms as RawTriageSymptom[];
+  const seenIds = new Set<string>();
+
+  for (const [i, symptom] of symptoms.entries()) {
+    const symptomCtx = `${ctx} (symptom #${i})`;
+    if (!symptom.id || symptom.id.trim() === "") fail(`${symptomCtx}: falta "id".`);
+    if (seenIds.has(symptom.id)) fail(`${symptomCtx}: id de síntoma duplicado "${symptom.id}".`);
+    seenIds.add(symptom.id);
+    if (!symptom.label || symptom.label.trim() === "") fail(`${symptomCtx} "${symptom.id}": falta "label".`);
+    if (!Array.isArray(symptom.synonyms) || symptom.synonyms.length === 0) {
+      fail(`${symptomCtx} "${symptom.id}": "synonyms" debe ser una lista no vacía.`);
+    }
+    validateSourceRefs(symptom.source, `${symptomCtx} "${symptom.id}"`);
+
+    if (!Array.isArray(symptom.flows) || symptom.flows.length === 0) {
+      fail(`${symptomCtx} "${symptom.id}": "flows" debe ser una lista no vacía.`);
+    }
+    const referencedFlows: RawFlow[] = [];
+    for (const flowId of symptom.flows) {
+      const flow = flowsById.get(flowId);
+      if (!flow) fail(`${symptomCtx} "${symptom.id}": flows referencia el flujo inexistente "${flowId}".`);
+      referencedFlows.push(flow!);
+    }
+
+    if (symptom.evidences) {
+      const criterionIds = new Set(referencedFlows.flatMap(f => (f.criteria ?? []).map(c => c.id)));
+      for (const evidenceId of symptom.evidences) {
+        if (!criterionIds.has(evidenceId)) {
+          fail(`${symptomCtx} "${symptom.id}": evidences referencia el criterio inexistente "${evidenceId}" (debe ser un "criteria[].id" de uno de sus "flows").`);
+        }
+      }
+    }
+  }
+
+  return symptoms;
+}
+
+// ---------------------------------------------------------------------------
 // Hash de versión: sha256 sobre el contenido de todos los archivos de knowledge/,
 // ordenados por ruta — determinista, cambia solo si cambia el contenido fuente.
 // ---------------------------------------------------------------------------
@@ -408,6 +479,21 @@ export const RED_FLAG_RULES: GeneratedRedFlagRule[] = ${JSON.stringify(rules, nu
 `;
 }
 
+function emitTriageSymptoms(symptoms: RawTriageSymptom[]): string {
+  return `${GENERATED_HEADER}
+export interface GeneratedTriageSymptom {
+  id: string;
+  label: string;
+  synonyms: string[];
+  flows: string[];
+  evidences?: string[];
+  source: string;
+}
+
+export const TRIAGE_SYMPTOMS: GeneratedTriageSymptom[] = ${JSON.stringify(symptoms, null, 2)};
+`;
+}
+
 function emitKnowledgeVersion(hash: string): string {
   const version = `${new Date().toISOString().slice(0, 10)}-${hash.slice(0, 12)}`;
   return `${GENERATED_HEADER}
@@ -427,15 +513,17 @@ function main(): void {
   try {
     const flows = compileFlows();
     const redFlags = compileRedFlags();
+    const triageSymptoms = compileTriageSymptoms(flows);
     const hash = computeKnowledgeHash();
 
     if (!existsSync(OUT_DIR)) mkdirSync(OUT_DIR, { recursive: true });
 
     writeFileSync(path.join(OUT_DIR, "decisionFlows.ts"), emitDecisionFlows(flows), "utf-8");
     writeFileSync(path.join(OUT_DIR, "redFlags.ts"), emitRedFlags(redFlags), "utf-8");
+    writeFileSync(path.join(OUT_DIR, "triageSymptoms.ts"), emitTriageSymptoms(triageSymptoms), "utf-8");
     writeFileSync(path.join(OUT_DIR, "knowledgeVersion.ts"), emitKnowledgeVersion(hash), "utf-8");
 
-    console.log(`compile-knowledge: OK — ${flows.length} flujo(s), ${redFlags.length} regla(s) de bandera roja, hash ${hash.slice(0, 12)}.`);
+    console.log(`compile-knowledge: OK — ${flows.length} flujo(s), ${redFlags.length} regla(s) de bandera roja, ${triageSymptoms.length} síntoma(s) de triaje, hash ${hash.slice(0, 12)}.`);
   } catch (err) {
     if (err instanceof CompileError) {
       console.error(`compile-knowledge: ERROR — ${err.message}`);

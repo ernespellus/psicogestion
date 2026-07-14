@@ -9,6 +9,8 @@ import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
 import { createServer as createViteServer } from "vite";
 import { createClient } from "@supabase/supabase-js";
+import { TRIAGE_SYMPTOMS } from "./src/generated/triageSymptoms";
+import { filterTriageToDictionary } from "./src/utils/triage";
 
 // Load environment variables
 dotenv.config();
@@ -160,6 +162,81 @@ Proporciona una lista de exactamente 5 sugerencias o completaciones clínicas de
     console.error("Gemini autocomplete failed:", error);
     // Return empty list on failure, gracefully falling back to local adaptive suggestions
     res.json({ suggestions: [] });
+  }
+});
+
+// 3b. Triaje de motivo de consulta con IA (PSI-48, ADR-16): SOLO recibe el campo
+// dedicado "motivo de consulta" — NUNCA nombre, DNI, contacto ni texto de notas
+// clínicas (categoría especial Art. 9 RGPD, regla dura de PSI-22). Requiere
+// `aiProcessingConsent` del paciente (patrón idéntico a `generate-report`); sin
+// consentimiento, 403 y la UI sigue funcionando solo con el matching local
+// (`src/utils/triage.ts`, sin IA ni conexión). La salida del modelo se filtra
+// server-side contra `TRIAGE_SYMPTOMS` antes de responder: ninguna entidad fuera
+// del diccionario de `knowledge/06-triaje-sintomas.md` llega nunca al cliente
+// (garantía anti-alucinación — no se confía en el modelo).
+app.post("/api/gemini/triage", requireAuth, async (req, res) => {
+  const { motivo, aiConsent } = req.body; // SOLO estos dos campos se leen del body
+
+  if (typeof motivo !== "string" || motivo.trim() === "") {
+    return res.status(400).json({ error: "Motivo de consulta requerido", code: "NO_MOTIVO" });
+  }
+
+  if (aiConsent !== true) {
+    return res.status(403).json({
+      error: "El paciente no ha otorgado consentimiento para el procesamiento de sus datos con IA.",
+      code: "NO_AI_CONSENT",
+    });
+  }
+
+  try {
+    const symptomIds = TRIAGE_SYMPTOMS.map(s => s.id);
+    const prompt = `Analiza el siguiente motivo de consulta redactado por un psicólogo clínico sobre un paciente:
+"${motivo}"
+
+Identifica qué síntomas del siguiente diccionario cerrado están presentes. Diccionario
+(id — etiqueta): ${TRIAGE_SYMPTOMS.map(s => `${s.id} — ${s.label}`).join("; ")}.
+
+Para cada síntoma detectado, indica opcionalmente la frecuencia y duración mencionadas
+en el texto (si no se mencionan, omite esos campos). NUNCA inventes un síntoma que no
+esté en el diccionario cerrado anterior; si ninguno aplica, devuelve una lista vacía.`;
+
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            symptoms: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING, enum: symptomIds },
+                  label: { type: Type.STRING },
+                  frequency: { type: Type.STRING },
+                  duration: { type: Type.STRING },
+                },
+                required: ["id", "label"],
+              },
+            },
+          },
+          required: ["symptoms"],
+        },
+        systemInstruction: "Eres un asistente de triaje clínico que SOLO puede señalar síntomas de un diccionario cerrado que se te proporciona. Jamás debes inventar síntomas fuera de ese diccionario.",
+      },
+    });
+
+    const parsed = JSON.parse(response.text || "{}");
+    const rawSymptoms = Array.isArray(parsed.symptoms) ? parsed.symptoms : [];
+    // Garantía anti-alucinación server-side: nunca confiar en el modelo a ciegas.
+    const symptoms = filterTriageToDictionary(rawSymptoms, TRIAGE_SYMPTOMS);
+
+    res.json({ symptoms, usedAI: true });
+  } catch (error: any) {
+    console.error("Gemini triage failed:", error);
+    res.status(500).json({ error: "Fallo en la extracción de triaje con Gemini API: " + error.message });
   }
 });
 
