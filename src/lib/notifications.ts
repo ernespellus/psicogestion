@@ -56,6 +56,11 @@ export async function sendAppointmentReminder(
           patientName: patient.name,
           date: app.date,
           time: app.time,
+          // Permite al servidor generar un token del portal (PSI-25) y añadir
+          // el link de gestión de la cita al mensaje. No cambia la firma
+          // pública de esta función.
+          appointmentId: app.id,
+          patientId: patient.id,
         }),
       });
       const data = await resp.json();

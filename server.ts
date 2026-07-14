@@ -5,12 +5,16 @@
 
 import express from "express";
 import path from "path";
+import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
 import { createServer as createViteServer } from "vite";
 import { createClient } from "@supabase/supabase-js";
 import { TRIAGE_SYMPTOMS } from "./src/generated/triageSymptoms";
 import { filterTriageToDictionary } from "./src/utils/triage";
+import { classifyToken, actionToAppointmentUpdate, toPortalView, isValidPortalAction } from "./src/utils/portal";
+import { createRateLimiter } from "./src/utils/rateLimit";
 
 // Load environment variables
 dotenv.config();
@@ -258,6 +262,200 @@ app.get("/api/retention/review", requireAuth, async (req, res) => {
   }
 });
 
+// =============================================================================
+// 4b. PORTAL MÍNIMO DEL PACIENTE (PSI-25) — confirmar/cancelar/pedir cambio de
+// UNA cita concreta vía token de un solo uso, SIN sesión de Supabase (el token
+// ES la autorización). Endpoints públicos: NUNCA usan `requireAuth`. Usan
+// `supabaseAdmin` (service key) porque no hay `auth.uid()` con el que
+// satisfacer RLS. Requiere Supabase configurado; si no, responden 503 (no es
+// un bug en modo 100% local: sin datos en el servidor no hay portal).
+// =============================================================================
+
+function generatePortalTokenSecret(): string {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+function buildPortalLink(token: string): string {
+  return `${process.env.APP_URL || ""}/p/${token}`;
+}
+
+/**
+ * Crea un token de portal para una cita concreta e inserta la fila vía
+ * `supabaseAdmin`. Nunca lanza: un fallo aquí no debe bloquear el envío del
+ * recordatorio (el mensaje se manda igual, sin link). `owner_id` se pasa
+ * explícito porque con service key `auth.uid()` es null y la columna es
+ * `not null` (mismo patrón que `runReminderSweep` con `notifications`).
+ */
+async function createPortalToken(p: {
+  ownerId: string;
+  patientId: string;
+  appointmentId: string;
+  appointmentStart: number;
+  purpose?: string;
+}): Promise<string | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const token = generatePortalTokenSecret();
+    const GRACE_MS = 2 * 3600_000; // 2h de gracia tras el inicio de la cita
+    const { error } = await supabaseAdmin.from("portal_tokens").insert({
+      id: crypto.randomUUID(),
+      owner_id: p.ownerId,
+      token,
+      patient_id: p.patientId,
+      appointment_id: p.appointmentId,
+      purpose: p.purpose || "appointment_confirm",
+      expires_at: new Date(p.appointmentStart + GRACE_MS).toISOString(),
+    });
+    if (error) throw error;
+    return token;
+  } catch (err: any) {
+    console.error("[portal] fallo generando token:", err.message);
+    return null;
+  }
+}
+
+// Rate-limit propio in-memory (proceso único, sin dependencias nuevas — mismo
+// criterio que PSI-2). Tras un proxy inverso, activar `app.set("trust proxy", 1)`
+// para que `req.ip` refleje la IP real del cliente.
+const portalRateLimiter = createRateLimiter({ windowMs: 5 * 60_000, max: 30 });
+function portalRateLimit(req: any, res: any, next: any) {
+  const key = req.ip || "unknown";
+  const { allowed, retryAfterMs } = portalRateLimiter.check(key);
+  if (!allowed) {
+    return res.status(429).json({ error: "Demasiadas solicitudes, inténtalo más tarde.", code: "RATE_LIMITED", retryAfterMs });
+  }
+  next();
+}
+
+app.get("/api/portal/appointment/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  try {
+    const { data: row, error } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, appointment_id, purpose, expires_at, used_at")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (error) throw error;
+
+    const state = classifyToken(row, Date.now());
+    if (state !== "valid") {
+      // Amable y sin filtrar detalles internos: "not_found" no revela si el
+      // token existió alguna vez.
+      return res.json({ state });
+    }
+
+    const { data: appt } = await supabaseAdmin
+      .from("appointments")
+      .select("patient_name, date, time, duration_minutes, status")
+      .eq("id", row.appointment_id)
+      .maybeSingle();
+    if (!appt) return res.json({ state: "not_found" });
+
+    const { data: settings } = await supabaseAdmin
+      .from("app_settings")
+      .select("clinic_name")
+      .eq("user_id", row.owner_id)
+      .maybeSingle();
+
+    res.json({ state: "valid", data: toPortalView(appt, settings?.clinic_name ?? undefined), action: null });
+  } catch (err: any) {
+    console.error("[portal] fallo consultando token:", err.message);
+    res.status(500).json({ error: "Fallo al consultar el enlace", code: "PORTAL_LOOKUP_FAILED" });
+  }
+});
+
+app.post("/api/portal/appointment/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  // Cualquier patientId/appointmentId del body se ignora deliberadamente: la
+  // cita SIEMPRE se deriva del token server-side (aislamiento entre pacientes).
+  const { action } = req.body || {};
+  if (!isValidPortalAction(action)) {
+    return res.status(400).json({ error: "Acción no válida", code: "BAD_ACTION" });
+  }
+
+  try {
+    // Un-solo-uso ATÓMICO: evita la condición de carrera de validar-y-luego-marcar.
+    const { data: claimed, error: claimErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .update({ used_at: new Date().toISOString(), action })
+      .eq("token", req.params.token)
+      .is("used_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .select("id, owner_id, patient_id, appointment_id")
+      .maybeSingle();
+    if (claimErr) throw claimErr;
+
+    if (!claimed) {
+      // No se pudo reclamar: re-clasificar leyendo la fila para el mensaje correcto.
+      const { data: row } = await supabaseAdmin
+        .from("portal_tokens")
+        .select("used_at, expires_at")
+        .eq("token", req.params.token)
+        .maybeSingle();
+      const state = classifyToken(row, Date.now());
+      return res.json({ state: state === "valid" ? "used" : state });
+    }
+
+    const { data: appt } = await supabaseAdmin
+      .from("appointments")
+      .select("id, patient_name, date, time, status")
+      .eq("id", claimed.appointment_id)
+      .maybeSingle();
+    if (!appt) {
+      return res.status(500).json({ error: "Cita no encontrada", code: "APPOINTMENT_NOT_FOUND" });
+    }
+
+    const upd = actionToAppointmentUpdate(action, appt.status);
+    if (upd.status) {
+      await supabaseAdmin.from("appointments").update({ status: upd.status }).eq("id", appt.id);
+    }
+
+    const fecha = new Date(appt.date).toLocaleDateString("es-ES");
+    const actionLabel = { confirm: "confirmada", cancel: "cancelada", reschedule: "cambio_solicitado" }[action];
+    const messageVerb = { confirm: "confirmado", cancel: "cancelado", reschedule: "solicitado cambiar" }[action];
+
+    // Auditoría y notificación SIEMPRE (también si `upd.rejected`: la cita ya
+    // estaba resuelta y la acción no se aplicó, pero el intento del paciente
+    // queda registrado y avisado igualmente — nunca se descarta en silencio).
+    await supabaseAdmin.from("audit_logs").insert({
+      id: crypto.randomUUID(),
+      owner_id: claimed.owner_id,
+      patient_id: claimed.patient_id,
+      patient_name: appt.patient_name,
+      action: upd.rejected ? `portal_intento_${actionLabel}_cita_ya_resuelta` : `portal_cita_${actionLabel}`,
+      details: "Acción del paciente vía portal (token de un solo uso).",
+      timestamp: new Date().toISOString(),
+    });
+
+    // Notificación al profesional (upsert idempotente por si el paciente reintenta el POST).
+    await supabaseAdmin.from("notifications").upsert({
+      id: `notif-portal-${appt.id}-${action}`,
+      owner_id: claimed.owner_id,
+      recipient_type: "doctor",
+      recipient_name: appt.patient_name,
+      message: upd.rejected
+        ? `${appt.patient_name} ha intentado ${messageVerb} su cita del ${fecha} ${appt.time} desde el portal, pero la cita ya estaba resuelta.`
+        : `${appt.patient_name} ha ${messageVerb} su cita del ${fecha} ${appt.time} desde el portal.`,
+      type: "portal_action",
+      channel: "system",
+      status: "sent",
+      date: new Date().toISOString(),
+    }, { onConflict: "id" });
+
+    if (upd.rejected) {
+      return res.json({ state: "valid", info: "already_resolved" });
+    }
+    res.json({ state: "ok", action });
+  } catch (err: any) {
+    console.error("[portal] fallo procesando acción:", err.message);
+    res.status(500).json({ error: "Fallo al procesar la acción", code: "PORTAL_ACTION_FAILED" });
+  }
+});
+
 // 5. Recordatorios REALES de cita (email vía Resend / WhatsApp vía Twilio).
 // Respeta el consentimiento del paciente: sin consentimiento NO se envía y se
 // devuelve estado 'blocked_no_consent'. Si no hay proveedor configurado, el
@@ -308,7 +506,7 @@ async function sendWhatsAppTwilio(to: string, body: string) {
 }
 
 app.post("/api/notify/appointment-reminder", requireAuth, async (req, res) => {
-  const { channel, to, consent, patientName, date, time } = req.body || {};
+  const { channel, to, consent, patientName, date, time, appointmentId, patientId } = req.body || {};
 
   // RGPD: sin consentimiento de notificaciones del paciente, no se envía.
   if (consent !== true) {
@@ -319,7 +517,17 @@ app.post("/api/notify/appointment-reminder", requireAuth, async (req, res) => {
   }
 
   const fecha = date ? new Date(date).toLocaleDateString("es-ES") : "";
-  const texto = `Hola ${patientName || ""}, te recordamos tu cita el ${fecha}${time ? ` a las ${time}` : ""}. Por favor confirma tu asistencia.`;
+  let texto = `Hola ${patientName || ""}, te recordamos tu cita el ${fecha}${time ? ` a las ${time}` : ""}. Por favor confirma tu asistencia.`;
+
+  // Portal del paciente (PSI-25): si hay Supabase y sabemos qué cita/paciente
+  // es, generamos un token de un solo uso y añadimos el link al mensaje. Un
+  // fallo aquí (o la ausencia de ids) nunca bloquea el envío del recordatorio.
+  const ownerId = (req as any).userId;
+  if (supabaseAdmin && appointmentId && patientId && ownerId) {
+    const startsAt = date && time ? Date.parse(`${date}T${time}`) : Date.now();
+    const tok = await createPortalToken({ ownerId, patientId, appointmentId, appointmentStart: startsAt });
+    if (tok) texto += `\n\nGestiona tu cita aquí: ${buildPortalLink(tok)}`;
+  }
 
   try {
     let result: { status: string; providerId?: string };
@@ -378,13 +586,23 @@ async function runReminderSweep(): Promise<void> {
       if (!patient) continue;
 
       const fecha = new Date(app.date).toLocaleDateString("es-ES");
-      const texto = `Hola ${app.patient_name}, te recordamos tu cita el ${fecha} a las ${app.time}. Por favor confirma tu asistencia.`;
+      let texto = `Hola ${app.patient_name}, te recordamos tu cita el ${fecha} a las ${app.time}. Por favor confirma tu asistencia.`;
 
       const results: { channel: string; status: string }[] = [];
 
       if (patient.notification_consent !== true) {
         results.push({ channel: "system", status: "blocked_no_consent" });
+      } else if (!(app.notify_email && patient.email) && !(app.notify_whatsapp && patient.phone)) {
+        // Sin canal configurado: no se enviará nada este barrido, así que no
+        // se crea token de portal (evitaría filas huérfanas — hallazgo de
+        // revisión, PSI-25). Se reintentará en el siguiente barrido.
       } else {
+        // Portal del paciente (PSI-25): un token por barrido — solo se crea
+        // cuando SÍ va a intentarse un envío real (evita filas huérfanas si
+        // el paciente no tiene canal configurado o no da consentimiento).
+        const tok = await createPortalToken({ ownerId: app.owner_id, patientId: app.patient_id, appointmentId: app.id, appointmentStart: startsAt });
+        if (tok) texto += `\n\nGestiona tu cita aquí: ${buildPortalLink(tok)}`;
+
         if (app.notify_email && patient.email) {
           try {
             const r = await sendEmailResend(patient.email, "Recordatorio de tu cita", texto);
@@ -455,10 +673,26 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: "spa",
     });
+    // Portal del paciente (PSI-25): DEBE registrarse ANTES del middleware SPA
+    // de Vite, porque `appType: "spa"` sirve `index.html` (el shell autenticado)
+    // para cualquier ruta que no resuelva a un archivo — incluida `/p/:token`.
+    app.get(["/p", "/p/*"], async (req, res, next) => {
+      try {
+        const raw = readFileSync(path.join(process.cwd(), "portal.html"), "utf8");
+        const html = await vite.transformIndexHtml(req.originalUrl, raw);
+        res.status(200).set("Content-Type", "text/html").end(html);
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
+    // Portal del paciente (PSI-25): también antes del catch-all del SPA principal.
+    app.get(["/p", "/p/*"], (req, res) => {
+      res.sendFile(path.join(distPath, "portal.html"));
+    });
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });

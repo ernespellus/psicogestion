@@ -331,6 +331,30 @@ create table if not exists notifications (
 create index if not exists idx_notifications_owner on notifications(owner_id);
 
 -- =============================================================================
+-- PORTAL DEL PACIENTE — tokens de un solo uso (PSI-25)
+-- =============================================================================
+-- El token es un secreto opaco (no la PK) que autoriza al paciente, SIN sesión
+-- Supabase, a confirmar/cancelar/pedir cambio de UNA cita concreta desde el
+-- link del recordatorio. Lo genera el servidor (service key) al enviar el
+-- recordatorio; el cliente solo lo lee (pull) para reflejar estado en la
+-- agenda. `purpose` queda abierto en texto (sin enum) para futuros usos
+-- (PSI-26 "assessment", PSI-34 "ema", PSI-37 "consent") sin nueva migración.
+create table if not exists portal_tokens (
+  id             text primary key default gen_random_uuid()::text,
+  owner_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  token          text not null unique,               -- secreto opaco (32B base64url)
+  patient_id     text not null references patients(id) on delete cascade,
+  appointment_id text references appointments(id) on delete cascade,
+  purpose        text not null default 'appointment_confirm', -- abierto: assessment, ema, consent…
+  expires_at     timestamptz not null,
+  used_at        timestamptz,                         -- null = sin usar
+  action         text,                                -- confirm|cancel|reschedule (null hasta usar)
+  created_at     timestamptz not null default now()
+);
+create index if not exists idx_portal_tokens_owner on portal_tokens(owner_id);
+create index if not exists idx_portal_tokens_token on portal_tokens(token);
+
+-- =============================================================================
 -- GENOGRAMAS (uno por paciente)
 -- =============================================================================
 create table if not exists genograms (
@@ -366,7 +390,7 @@ declare t text;
 begin
   foreach t in array array[
     'app_settings','patients','session_notes','appointments','invoices',
-    'reports','templates','notifications','genograms','audit_logs'
+    'reports','templates','notifications','genograms','audit_logs','portal_tokens'
   ] loop
     execute format('alter table %I enable row level security;', t);
     execute format('drop policy if exists owner_all on %I;', t);
@@ -394,6 +418,8 @@ create policy owner_all on notifications
 create policy owner_all on genograms
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 create policy owner_all on audit_logs
+  for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy owner_all on portal_tokens
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 
 -- =============================================================================

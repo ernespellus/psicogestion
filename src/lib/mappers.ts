@@ -8,12 +8,13 @@
 
 import {
   Patient, SessionNote, Appointment, Invoice, ClinicalReport,
-  ClinicalTemplate, SystemNotification, Genogram, AuditLogEntry,
+  ClinicalTemplate, SystemNotification, Genogram, AuditLogEntry, PortalToken,
 } from "../types";
 
 export type SyncTable =
   | "patients" | "session_notes" | "appointments" | "invoices"
-  | "reports" | "templates" | "notifications" | "genograms" | "audit_logs";
+  | "reports" | "templates" | "notifications" | "genograms" | "audit_logs"
+  | "portal_tokens";
 
 // --- Patients ---------------------------------------------------------------
 export const patientToRow = (p: Patient) => ({
@@ -276,4 +277,27 @@ export const rowToAudit = (r: any): AuditLogEntry => ({
   patientName: r.patient_name ?? "",
   action: r.action,
   details: r.details ?? "",
+});
+
+// --- Portal tokens (PSI-25) ---------------------------------------------------
+// El cliente solo LEE (pull); no crea/borra tokens en v1 (los genera el
+// servidor al enviar el recordatorio), por eso no hay uso de `portalTokenToRow`
+// en el outbox — se mantiene por simetría con el resto de mappers y por si
+// algún ticket futuro necesita subir cambios desde el cliente.
+export const portalTokenToRow = (t: PortalToken) => ({
+  id: t.id, token: t.token, patient_id: t.patientId,
+  appointment_id: t.appointmentId || null, purpose: t.purpose,
+  expires_at: t.expiresAt, used_at: t.usedAt || null, action: t.action || null,
+});
+
+// El secreto (`token`, un bearer válido para actuar sobre la cita) NUNCA se
+// arrastra a la caché local del navegador (hallazgo de revisión, PSI-25): el
+// cliente solo necesita saber el estado del token (usado/caducado/acción), no
+// el secreto en sí, y no hay ninguna vista que lo consuma. Se redacta aquí,
+// en el único punto por el que pasa el pull, en vez de en cada consumidor.
+export const rowToPortalToken = (r: any): PortalToken => ({
+  id: r.id, token: "", patientId: r.patient_id,
+  appointmentId: r.appointment_id ?? undefined, purpose: r.purpose,
+  expiresAt: r.expires_at, usedAt: r.used_at ?? undefined,
+  action: r.action ?? undefined, createdAt: r.created_at ?? new Date().toISOString(),
 });

@@ -8,7 +8,7 @@
 // Regenerar con: npm run compile:knowledge
 
 /** Versión legible de `knowledge/` (fecha de compilación + prefijo del hash). */
-export const KNOWLEDGE_VERSION = "2026-07-14-f1fc8d50e779";
+export const KNOWLEDGE_VERSION = "2026-07-14-1e8db116a861";
 
 /** sha256 sobre el contenido íntegro de `knowledge/` (todas las rutas .md, ordenadas). */
-export const KNOWLEDGE_HASH = "f1fc8d50e7796d6dc7ad33a8f883642f011de9f55a3d7ae66007098c79ceffdc";
+export const KNOWLEDGE_HASH = "1e8db116a86180435d0cb9d0ecd44d471ca2c14ec0a18ffc2c6fdd0a9539c83a";

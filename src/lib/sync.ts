@@ -19,7 +19,7 @@ import {
   patientToRow, noteToRow, appointmentToRow, invoiceToRow, reportToRow,
   templateToRow, notificationToRow, genogramToRow, auditToRow,
   rowToPatient, rowToNote, rowToAppointment, rowToInvoice, rowToReport,
-  rowToTemplate, rowToNotification, rowToGenogram, rowToAudit,
+  rowToTemplate, rowToNotification, rowToGenogram, rowToAudit, rowToPortalToken,
 } from "./mappers";
 
 let syncing = false;
@@ -156,6 +156,10 @@ async function pullAll(): Promise<void> {
   await pullTable("notifications", rowToNotification, n => localDB.saveNotification(n));
   await pullTable("genograms", rowToGenogram, g => localDB.saveGenogram(g));
   await pullTable("audit_logs", rowToAudit, a => localDB.upsertAuditLog(a));
+  // Solo lectura: el cliente no genera ni borra tokens del portal en v1 (los
+  // crea el servidor al enviar el recordatorio); por eso no está en `buildRow`
+  // ni en `RECONCILABLE`.
+  await pullTable("portal_tokens", rowToPortalToken, t => localDB.savePortalToken(t));
   await reconcileDeletions();
 }
 
