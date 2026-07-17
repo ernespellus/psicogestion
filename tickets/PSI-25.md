@@ -6,6 +6,7 @@ fase: 4
 prioridad: alta
 depende_de: []
 estado: hecho
+completado: 2026-07-14
 ---
 
 # Contexto

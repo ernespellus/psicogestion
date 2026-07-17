@@ -211,9 +211,9 @@ crear usuario, firmar DPA). Revisión de retención (no destructiva):
 - [x] Recordatorios automáticos 24-48h antes vía scheduler del server (`runReminderSweep`, cada hora, respeta consentimiento, marca `reminder_sent`) (PSI-13).
 - [x] Facturación automática al completar cita (`src/utils/billing.ts`, idempotente por `appointmentId`, precio en `app_settings.default_session_price`) + estado `overdue` calculado a diario (PSI-14).
 - [x] Agendado en un clic de la siguiente sesión (sugerencia predictiva al completar cita) y alerta de deterioro clínico (caída ≥3 en `evolutionScore`) (PSI-15).
-- [ ] **Siguiente sesión:** mejoras del módulo de Evaluaciones y Baremos — ver `TICKETS.md` (PSI-16 fixes, PSI-17 catálogo de instrumentos + resultados estructurados, PSI-18 gráfica/alerta, PSI-19 vencidas/re-test, PSI-20 `{{evaluaciones}}` en informes).
-- [ ] Escalas psicométricas auto-administrables (PHQ-9/GAD-7) con link tokenizado y corrección automática → formalizado como **PSI-26**.
-- [ ] Portal mínimo del paciente: confirmar/cancelar cita vía token de un solo uso → formalizado como **PSI-25**.
+- [x] **Siguiente sesión:** mejoras del módulo de Evaluaciones y Baremos — ver `TICKETS.md` (PSI-16 fixes, PSI-17 catálogo de instrumentos + resultados estructurados, PSI-18 gráfica/alerta, PSI-19 vencidas/re-test, PSI-20 `{{evaluaciones}}` en informes).
+- [x] Escalas psicométricas auto-administrables (PHQ-9/GAD-7) con link tokenizado y corrección automática → formalizado como **PSI-26**.
+- [x] Portal mínimo del paciente: confirmar/cancelar cita vía token de un solo uso → formalizado como **PSI-25**.
 - [ ] Notas asistidas por IA (dictado → estructura SOAP vía Gemini, con `aiProcessingConsent`) → formalizado como **PSI-30**.
 - [ ] UI de ajustes para `defaultSessionPrice` → incluido en **PSI-31**.
 - [ ] **Nuevos bloques en `TICKETS.md` (2026-07-06, ampliado 2026-07-10):** apoyo a la

@@ -6,6 +6,7 @@ fase: 2
 prioridad: media
 depende_de: [PSI-21]
 estado: hecho
+completado: 2026-07-14
 ---
 
 # Contexto

@@ -5,7 +5,8 @@ modelo: opus
 fase: 4
 prioridad: media
 depende_de: [PSI-17, PSI-25]
-estado: pendiente
+estado: hecho
+completado: 2026-07-17
 ---
 
 # Contexto

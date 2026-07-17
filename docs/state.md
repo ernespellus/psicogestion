@@ -6,11 +6,18 @@
 
 ## Ticket en curso
 
-- Ninguno en worktree actualmente. PSI-21 y PSI-40 completados e integrados en `main`
-  el 2026-07-13 (ver "Últimos cambios").
+- Ninguno en worktree actualmente. PSI-21, PSI-40, PSI-48 y PSI-25 completados e integrados en
+  `main` (ver "Últimos cambios").
 
 ## Últimos cambios
 
+- 2026-07-17 — **PSI-26** (escalas autoadministrables PHQ-9/GAD-7 en portal: ítems + corrección automática + notificación riesgo) HECHO. Completo: 26a (catálogo + assess) + 26b (modelo sync) + 26c (endpoints) + 26d (PortalApp router) + 26e (UI profesional). 264/264 tests verdes. Hallazgos MEDIA corregidos. Pendiente E2E manual con Supabase.
+- 2026-07-14 — **PSI-25** (portal mínimo: confirmar/cancelar cita por token) HECHO.
+  Completo: 25a (tabla `portal_tokens`, mappers, sync) + 25b (lógica pura, endpoints,
+  rate-limit) + 25c (página `/p/:token` aislada) + 25d (wiring recordatorios). 237 tests
+  verdes, lint/build limpios. Hallazgos MEDIA y BAJA corregidos antes de integración.
+  Pendiente: verificación E2E manual en navegador (generar recordatorio real con link,
+  abrir portal, confirmar/cancelar, ver reflejo en agenda + audit).
 - 2026-07-13 — **PSI-21** (motor flujos decisión + banderas rojas + tracker criterios
   + score determinista + gate cierre diagnóstico) HECHO. Completo: 21a (knowledge/ +
   compilador) + 21b (decisionFlows.ts/redFlags.ts) + 21c (DecisionFlowAssistant + wiring) +
@@ -21,6 +28,15 @@
   40a (modelo datos) + 40b (invoicing.ts + tests) + 40c (BillingManager + emit/rectify)
   + 40d (InvoicePrintModal + totales + export). 2 hallazgos MEDIA corregidos. Pendiente:
   verificación manual en navegador (crear→emitir→cobrar→corregir + PDF correcto).
+- 2026-07-14 — **PSI-48** (triaje híbrido: motivo→síntomas→precarga flujos) HECHO.
+  Completo: 48a (diccionario síntomas + compilador + motor local) + 48b (endpoint IA +
+  cliente + filtro anti-alucinación) + 48c (tipado FlowRun.triage + UI chips editables +
+  wiring). 208→209 tests verdes. Hallazgo MEDIA corregido (filterTriageToDictionary ahora
+  sobrescribe label). Pendiente: verificación manual en navegador (recorrido motivo→chips
+  →abrir flujo→guardar) y probando "Enriquecer con IA" contra Gemini real.
+  Hallazgos BAJA no bloqueantes: (1) endpoint confía `aiConsent` sin verificar BD;
+  (2) matching substring sin frontera de palabra (mitigado: clínico confirma chips);
+  (3) sin límite de longitud en `motivo` hacia Gemini.
 - 2026-07-13 — PSI-29 (briefing pre-sesión automático) HECHO. Bloque eficiencia
   en consulta iniciado.
 - 2026-07-12 — PSI-20 (`{{evaluaciones}}` en informes) HECHO. Cierra el bloque
@@ -30,6 +46,14 @@
 
 ## Pendientes de verificación manual
 
+- **PSI-26**: recorrido E2E con Supabase real — enviar PHQ-9 desde ficha, abrir link en navegador incógnito, responder con ítem 9 positivo, verificar notificación `clinical_risk` en app, comprobar PastEvaluation pasa a "pasado" con severidad tras sincronizar. Curl de 4 endpoints nuevos (`POST /api/portal/assessment`, `GET /api/portal/token/:token`, `GET/POST /api/portal/assessment/:token`) contra Supabase real.
+- **PSI-25**: flujo E2E completo con Supabase real — generar recordatorio (endpoint
+  manual o `runReminderSweep`), abrir link `/p/<token>` en navegador, confirmar/cancelar,
+  verificar reflejo en agenda del profesional + `audit_logs`/`notifications` + marca
+  `reminder_sent` en `portal_tokens`. Recorrido visual del aviso de privacidad. Nota de
+  despliegue pendiente (no bloqueante): rate-limit in-memory sin `app.set("trust proxy", 1)`
+  — si se despliega tras proxy inverso, activar para que `req.ip` sea real del paciente
+  (documentar en checklist).
 - **PSI-21**: recorrido visual en navegador (botón "Evaluación guiada" en ficha,
   completar flujo de depresión con PHQ-9=18 e ítem9=2, verificar banner de riesgo,
   gate de cierre y resultado en `audit_logs`). 2 BAJA anotadas (no bloqueantes):
@@ -63,15 +87,15 @@
 
 ## Siguiente paso sugerido
 
-PSI-21 y PSI-40 integrados. Próximos candidatos según TICKETS.md (orden de
+PSI-21, PSI-40, PSI-48, PSI-25 y PSI-26 integrados. Próximos candidatos según TICKETS.md (orden de
 dependencias + impacto):
 
-1. **PSI-48** (triaje híbrido: motivo→síntomas→precarga flujos, depende PSI-21,
-   sin IA). Desbloqueará PSI-22 y multiplica valor de PSI-21.
-2. **PSI-22** (agente IA supervisor senior: hipótesis, formulación, plan; depende
-   PSI-21, requiere `aiProcessingConsent`). Fase C pendiente resolución ADR.
-3. **PSI-23** (catálogo intervenciones con evidencia).
-4. **PSI-46** (bucle curación: feedback→knowledge/→tests, depende PSI-22).
+1. **PSI-22** (agente IA supervisor senior: hipótesis, formulación, plan; depende
+   PSI-21, requiere `aiProcessingConsent`). Fase C pendiente resolución ADR-15/16.
+2. **PSI-23** (catálogo intervenciones con evidencia; depende PSI-17).
+3. **PSI-24** (sistema de diseño, modo oscuro, paleta de comandos, accesibilidad).
+4. **PSI-27** (secuencias automatizadas: post no-show, reactivación, preparación 1ª cita).
+5. **PSI-46** (bucle curación: feedback→knowledge/→tests, depende PSI-22).
 
 Del bloque financiero, si se emiten facturas reales: **PSI-41** (Verifactu, legal
 pero bloqueado por decisión del usuario en DECISIONES.md) → **PSI-42/43/44**

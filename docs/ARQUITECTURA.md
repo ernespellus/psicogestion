@@ -58,7 +58,7 @@ Las únicas llamadas de red desde la UI son los endpoints `/api/*` del propio Ex
 | `src/lib/mappers.ts` | Conversión camelCase (app) ↔ snake_case (BD), centralizada | Otra cosa |
 | `src/lib/api.ts` | fetch autenticado a `/api/*` | Llamar a Supabase datos |
 | `src/lib/supabaseClient.ts` | Cliente Supabase del frontend (anon key) | Usar service key |
-| `src/utils/*.ts` (billing, scheduling, clinicalNotes, evaluations, dni, ics, protectedExport…) | **Lógica de negocio pura**, testeada con Vitest | Tocar DOM/UI |
+| `src/utils/*.ts` (billing, scheduling, clinicalNotes, evaluations, triage, dni, ics, protectedExport…) | **Lógica de negocio pura**, testeada con Vitest | Tocar DOM/UI |
 | `src/components/` | Vistas React; los grandes se parten en subcarpetas (`patient-details/`, `report-generator/`) | Lógica de negocio compleja (extraer a `utils/`) |
 | `server.ts` | Proxy IA (Gemini), notificaciones (Resend/Twilio), retención, scheduler de recordatorios, sirve Vite/dist | Guardar estado |
 | `supabase/schema.sql` | Esquema, enums, RLS, `find_expired_records()` — migraciones idempotentes | — |

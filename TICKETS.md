@@ -1,6 +1,6 @@
 # Backlog / Tickets — PsicoGestión
 
-Estado a 2026-07-10. Ver contexto de arquitectura en `CLAUDE.md` y `supabase/README.md`.
+Estado a 2026-07-15. Ver contexto de arquitectura en `CLAUDE.md` y `supabase/README.md`.
 
 > **Antes de implementar cualquier ticket pendiente:** leer su plan ejecutable en
 > `docs/PLAYBOOK-TICKETS.md` (archivos en orden, código gemelo a copiar, trampas y
@@ -333,30 +333,12 @@ contrasta la respuesta; una corrección aceptada aparece como píldora y reapare
 semana; con 5+ casos de prueba, el perfil muestra al menos un patrón con sus datos;
 todo funciona sin añadir campos nuevos a `Patient`/`SessionNote`.
 
-## 🟠 PSI-48 — Triaje híbrido: motivo de consulta → síntomas → precarga de flujos · Esfuerzo: S-M · PENDIENTE (añadido 2026-07-11)
-**Depende de: PSI-21. Ver ADR-16: híbrido local + IA opcional, NUNCA sobre las notas.**
-- **Base local (siempre, sin IA):** diccionario síntoma→sinónimos en
-  `knowledge/06-triaje-sintomas.md` (compilado por `compile-knowledge.ts`), matching
-  determinista sobre el campo **"motivo de consulta"** (campo dedicado en la ficha, no
-  las notas clínicas). Salida: síntomas estructurados + flujos de PSI-21 candidatos
-  ("este motivo sugiere abrir cribado de depresión y de ansiedad").
-- **Mejora con IA (solo con `aiProcessingConsent`):** endpoint
-  `/api/gemini/triage` (`requireAuth` + consentimiento en servidor, patrón PSI-22) que
-  recibe **únicamente ese campo dedicado** y devuelve entidades más ricas (síntoma,
-  frecuencia, duración) mapeadas al mismo diccionario de `knowledge/`. Regla dura con
-  test: el payload jamás incluye texto de notas, nombre, DNI ni contacto.
-- UI: al escribir el motivo de consulta (alta de paciente o inicio de evaluación),
-  chips de síntomas detectados (editables — el clínico confirma/quita) y accesos
-  directos a los flujos sugeridos. Los chips confirmados precargan las primeras
-  respuestas del árbol.
-- El resultado del triaje (síntomas confirmados + flujos abiertos) queda en el
-  `flowRun` del recorrido (ADR-11) para auditoría.
-
-**Aceptación:** "le cuesta levantarse y llora por las noches" detecta en local apatía y
-llanto y sugiere el flujo de depresión sin IA ni conexión; con consentimiento, la
-extracción IA añade matices pero mapea solo a síntomas del diccionario (test
-anti-alucinación); sin consentimiento el endpoint devuelve 403 y la UI funciona igual
-con el matching local; los chips son editables antes de precargar nada.
+## ✅ PSI-48 — Triaje híbrido: motivo de consulta → síntomas → precarga de flujos · Esfuerzo: S-M · HECHO (2026-07-14)
+Diccionario síntomas (`knowledge/06-triaje-sintomas.md`) + compilador + motor local puro
+(`src/utils/triage.ts`) + endpoint IA `/api/gemini/triage` + UI chips editables + wiring
+en `DecisionFlowAssistant`. Completo: 48a (local) + 48b (IA con filtro anti-alucinación)
++ 48c (tipado FlowRun.triage). 208→209 tests verdes. Hallazgo MEDIA corregido antes de
+integración. Hallazgos BAJA documentados. Pendiente: verificación manual en navegador.
 
 ---
 
@@ -380,7 +362,7 @@ AA en las 6 vistas principales.
 
 # Bloque: Portal del paciente (PSI-25 → PSI-26)
 
-## 🔴 PSI-25 — Portal mínimo del paciente (citas por token) · Esfuerzo: L · PENDIENTE
+## ✅ PSI-25 — Portal mínimo del paciente (citas por token) · Esfuerzo: L · HECHO (2026-07-14)
 **Formaliza el ítem del roadmap. Base para PSI-26 y las escalas tokenizadas.**
 - Ruta pública `/p/:token` servida por Express, **fuera** del shell autenticado: tokens
   de un solo uso/caducidad corta, tabla `portal_tokens` (id, patientId, purpose, expiresAt,
@@ -392,19 +374,21 @@ AA en las 6 vistas principales.
 - RGPD: página con aviso de privacidad del portal; acción del paciente auditada.
 
 **Aceptación:** un recordatorio real incluye link; el paciente confirma sin login; la
-agenda refleja el cambio; un token usado o caducado muestra error amable.
+agenda refleja el cambio; un token usado o caducado muestra error amable. ✅ Completado:
+237 tests verdes, verificación local PASA; pendiente E2E manual con Supabase real.
 
-## 🟠 PSI-26 — Escalas auto-administrables + tareas en el portal · Esfuerzo: M-L · PENDIENTE
+## ✅ PSI-26 — Escalas auto-administrables + tareas en el portal · Esfuerzo: M-L · HECHO (2026-07-17)
 **Depende de: PSI-17, PSI-25. Formaliza el ítem del roadmap (PHQ-9/GAD-7).**
-- Ítems completos de PHQ-9/GAD-7 en `instruments.ts` (hoy solo puntos de corte); el
-  profesional "envía escala" → token con purpose `assessment` → el paciente la responde
-  en el móvil → **corrección automática** (`scoreToSeverity`) → entra como
-  `PastEvaluation.results` y alimenta gráfica/alertas (PSI-18) y flujos (PSI-21).
-- Ítem 9 del PHQ-9 (ideación) positivo → notificación **urgente** al profesional.
-- Tareas entre sesiones (PSI-23) visibles en el portal con marca de completada.
+- Ítems completos PHQ-9/GAD-7 en `src/utils/instruments.ts` (escala Likert + redFlagStepId para ítem 9).
+- Util puro `src/utils/assessments.ts`: `getSelfAdministrableInstrument`, `validateAssessmentAnswers`, `scoreAssessment` con 13 tests.
+- Columna additive `meta jsonb` en `portal_tokens` (mappers roundtrip). Materialización cliente idempotente en `sync.ts`.
+- Endpoints autenticado `POST /api/portal/assessment` (crea token TTL 14 días), públicos `GET/POST /api/portal/assessment/:token` (claim atómico, validación-antes-de-claim, `evaluateRedFlags` server-side → notificación urgente `clinical_risk` si ítem 9 > 0).
+- `PortalApp.tsx` router por purpose; `AppointmentView.tsx` extraído; `AssessmentView.tsx` (cuestionario móvil sin puntuación/severidad).
+- Botón "Enviar escala" en `PatientEvaluationsTable` + `SendScaleLinkModal` (link copiable) + test integración.
+- 264/264 tests verdes, `npm run lint`/`build` limpios. Hallazgo MEDIA corregido (PastEvaluation pendiente no huérfana). Hallazgos BAJA documentados.
 
 **Aceptación:** ciclo completo: enviar PHQ-9 → responder desde móvil → resultado
-estructurado en la ficha con severidad; ítem 9 positivo genera alerta urgente.
+estructurado en ficha con severidad; ítem 9 positivo genera notificación urgente. ✅ Completado.
 
 ---
 
@@ -686,6 +670,148 @@ factura impagada y un gasto sin justificante en datos de prueba.
 **Aceptación:** comprar un bono de 5 y completar 2 citas deja saldo 3 sin facturas
 duplicadas (test de idempotencia con billing.ts); el recordatorio de impago se envía
 una sola vez por escalón.
+
+---
+
+# Bloque: Automatización operativa y resiliencia (PSI-49 → PSI-56, añadido 2026-07-15)
+
+> Origen: revisión de huecos de automatización no cubiertos por los bloques anteriores.
+> Hilo conductor: reutilizar la infraestructura ya integrada (`portal_tokens` de PSI-25,
+> scheduler `runReminderSweep`, triaje PSI-48) para eliminar trabajo manual restante y
+> cubrir riesgos operativos (backup, migración, RGPD documental).
+
+## 🟠 PSI-49 — Lista de espera con auto-relleno de huecos · Esfuerzo: M · PENDIENTE
+**Depende de: PSI-25 (portal_tokens), PSI-2 (envío). La automatización con más impacto
+directo en ingresos: un hueco vacío es dinero perdido.**
+- Nueva entidad `WaitlistEntry` (patrón sync/RLS habitual): patientId, preferencias de
+  franja (días/horas), prioridad, fecha de alta en lista, estado
+  (`waiting | offered | accepted | expired | removed`).
+- Al cancelarse una cita (por el portal PSI-25 o por el profesional), el scheduler
+  detecta el hueco y **ofrece automáticamente** el tramo al primer candidato compatible:
+  mensaje email/WhatsApp (respeta `notificationConsent`, ADR-6) con token de un solo uso
+  purpose `waitlist_offer` → el paciente acepta desde el móvil sin login → la cita se
+  crea y el resto de la lista no se toca.
+- Oferta con caducidad corta (p. ej. 4 h, configurable); si expira, pasa al siguiente
+  candidato. Todo idempotente (patrón `runReminderSweep`) y auditado.
+- UI: sección "Lista de espera" en la agenda (añadir paciente, ver estado de ofertas,
+  quitar de la lista). El profesional puede forzar una oferta manual.
+
+**Aceptación:** cancelar una cita con lista no vacía genera UNA oferta al candidato
+compatible; aceptar desde el móvil crea la cita y refleja la agenda; la oferta expirada
+pasa al siguiente; sin consentimiento → `blocked_no_consent` y se salta al siguiente.
+
+## 🟠 PSI-50 — Onboarding digital del paciente nuevo (intake) · Esfuerzo: M · PENDIENTE
+**Depende de: PSI-25. Complementa PSI-37 (consentimientos firmados) y alimenta el
+triaje de PSI-48.**
+- Al crear un paciente nuevo (o su primera cita), botón "Enviar formulario de admisión":
+  token purpose `intake` → el paciente completa desde el móvil datos personales (teléfono,
+  DNI, fecha de nacimiento), consentimiento de notificaciones y **motivo de consulta**
+  en texto libre.
+- El motivo de consulta se pasa por el motor de triaje local de PSI-48
+  (`src/utils/triage.ts`) → el profesional llega a la primera sesión con los chips de
+  síntomas y flujos sugeridos **ya precargados** en la ficha.
+- Los datos entran como **propuesta de cambios** (diff visible) que el profesional
+  revisa y acepta — nunca sobrescriben la ficha en silencio. Acción auditada.
+- El portal solo pide lo mínimo (minimización RGPD); aviso de privacidad reutilizado
+  de PSI-25.
+
+**Aceptación:** ciclo completo crear paciente → enviar intake → responder desde móvil →
+revisar diff → aceptar; el motivo de consulta produce chips de triaje en la ficha; un
+token usado/caducado muestra error amable.
+
+## 🟠 PSI-51 — Gestión automática de no-shows · Esfuerzo: S-M · PENDIENTE
+**Complementa PSI-27 (que ya cubre el mensaje post no-show) con la detección y la
+métrica. Señal de entrada para PSI-33 (predicción de abandono).**
+- Scheduler: cita `scheduled` cuya hora ya pasó + margen configurable (p. ej. 2 h) sin
+  completar/cancelar → nuevo estado `no_show` (enum de `Appointment`, migración
+  idempotente en `schema.sql`) marcado automáticamente. Idempotente; reversible a mano
+  desde la agenda ("en realidad vino").
+- **Tasa de asistencia por paciente** (asistidas / totales, no-shows y cancelaciones
+  tardías) calculada en `src/utils/` (pura, con tests) y visible en ficha y briefing
+  (PSI-29).
+- El no-show dispara la secuencia de reenganche de PSI-27 si está activa (una sola vez).
+
+**Aceptación:** una cita pasada sin completar queda `no_show` tras el margen; la tasa
+del paciente se actualiza; revertir a `completed` recalcula; test del cálculo puro.
+
+## 🟢 PSI-52 — Feed iCal de la agenda (suscripción de solo lectura) · Esfuerzo: S-M · PENDIENTE
+**Evita la doble agenda (Google Calendar/Apple/Outlook) sin exponer PII.**
+- Endpoint `GET /ics/:secret` en Express que sirve la agenda como calendario iCal
+  (RFC 5545): eventos con hora/duración y título **sin datos identificativos**
+  ("Cita 10:00", nunca el nombre del paciente) — el detalle se consulta en la app.
+- `secret` largo generado en ajustes, revocable/regenerable en un clic (invalida el
+  feed anterior). Sin secret configurado, el endpoint no existe.
+- La suscripción es pull del proveedor de calendario (sin OAuth, sin escritura, sin
+  dependencias nuevas).
+
+**Aceptación:** suscribirse desde Google Calendar muestra las citas sin nombres;
+regenerar el secret invalida la URL anterior (401); test del generador iCal puro.
+
+## 🟠 PSI-53 — Backup local automático cifrado · Esfuerzo: S-M · PENDIENTE
+**Cubre el riesgo real hoy (localStorage + Supabase, sin tercera copia) con mucho menos
+coste que la parte de contingencia de PSI-38, a la que sirve de base.**
+- "Copia de seguridad" en ajustes: exporta TODA la `localDB` (incluidas notas, que ya
+  están cifradas) a un único fichero cifrado con AES-GCM (`src/utils/crypto.ts`) usando
+  la clave maestra — nunca sale en claro (invariante RGPD).
+- **Recordatorio automático**: si han pasado > N días (configurable, default 7) desde el
+  último backup, tarea en el panel "Haz una copia de seguridad" (patrón del panel de
+  tareas de `App.tsx`). Fecha del último backup persistida en settings.
+- **Restauración verificable**: importar el fichero (pidiendo la clave con la que se
+  cifró) restaura el estado completo; ida y vuelta testeada.
+
+**Aceptación:** export→borrar caché→import = estado idéntico (test round-trip); el
+fichero es ilegible sin clave; el recordatorio aparece a los N días y desaparece tras
+el backup.
+
+## 🟢 PSI-54 — Importador de pacientes desde CSV/Excel · Esfuerzo: S-M · PENDIENTE
+**Coste único que elimina horas de picar datos al migrar desde hoja de cálculo u otro
+software.**
+- Vista "Importar pacientes" en ajustes: subir CSV/Excel (parseo con `xlsx-populate` ya
+  presente), **mapeo de columnas asistido** (nombre, email, teléfono, DNI, fecha de
+  nacimiento…) con autodetección por cabecera.
+- **Previsualización + validación antes de escribir**: filas con error (DNI inválido,
+  fecha mal formada, duplicado por DNI/email contra `localDB`) marcadas y excluibles;
+  nada se guarda hasta confirmar. Import auditado (`pacientes_importados`, N filas).
+- Todo local (el fichero nunca sale del navegador); los creados entran por `localDB` +
+  outbox como cualquier alta (sync normal).
+
+**Aceptación:** un CSV de 20 filas con 2 erróneas importa 18 y explica las 2; re-importar
+el mismo fichero no duplica (detección por DNI/email); test del parser/validador puro.
+
+## 🟢 PSI-55 — Panel RGPD operativo: RAT + registro de brechas · Esfuerzo: S-M · PENDIENTE
+**Cierra dos casillas pendientes del checklist RGPD de CLAUDE.md con generación de
+documentos, sin datos nuevos de pacientes.**
+- **Registro de Actividades de Tratamiento (art. 30 RGPD)**: plantilla precargada con
+  los tratamientos reales de la app (gestión de pacientes, notas clínicas art. 9,
+  facturación, notificaciones, IA con consentimiento, portal) — el usuario solo revisa
+  y completa sus datos de responsable → export PDF/impresión. Versionado (fecha de
+  última revisión visible, aviso anual de revisión como tarea del panel).
+- **Registro de brechas de seguridad (art. 33)**: alta manual de incidente (fecha,
+  descripción, datos afectados, medidas, notificada AEPD sí/no y por qué — recordatorio
+  del plazo de 72 h) con export. Esperablemente vacío: su existencia es la obligación.
+- Sección "RGPD" en ajustes agrupando esto + lo existente (retención, anonimización,
+  export de ficha) — el estado de cumplimiento en una pantalla.
+
+**Aceptación:** el RAT se genera con los tratamientos precargados y exporta a PDF; dar
+de alta una brecha muestra el aviso del plazo de 72 h; la revisión anual vence y crea
+tarea.
+
+## 🔴 PSI-56 — Deudas del checklist: solapamientos en backend + logs sin PII · Esfuerzo: S · PENDIENTE
+**Dos casillas abiertas del checklist de seguridad de CLAUDE.md. Sin funcionalidad
+nueva: endurecimiento.**
+- **Validación de solapamientos en servidor**: la validación actual es solo frontend
+  (`scheduling.ts`); añadir verificación al persistir citas en el flujo de sync/endpoints
+  (reutilizando la misma función pura) para que un cliente defectuoso o una escritura
+  concurrente no cuele dos citas activas en el mismo tramo.
+- **Auditoría de logs sin datos clínicos**: revisar `server.ts` y todos los `console.*`
+  del backend y frontend; garantizar que notas, motivos de consulta y PII no salen en
+  claro en logs ni mensajes de error (invariante del bloque de agentes). Añadir helper
+  de log que trunca/redacta y test-lint (grep en CI o test) que falle si un endpoint
+  loguea cuerpos de request de rutas sensibles.
+
+**Aceptación:** un intento de crear cita solapada vía API es rechazado con
+`{ error, code }`; el test/grep de logs pasa y falla si se introduce un `console.log`
+de un cuerpo sensible; casillas del checklist marcadas.
 
 ---
 
