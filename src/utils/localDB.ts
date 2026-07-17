@@ -20,6 +20,7 @@ const STORAGE_KEYS = {
   SETTINGS: "psico_app_settings",
   OUTBOX: "psico_sync_outbox",
   PORTAL_TOKENS: "psico_portal_tokens",
+  MATERIALIZED_ASSESSMENTS: "psico_materialized_assessments",
 };
 
 // Operación pendiente de sincronizar con Supabase (modo offline-first).
@@ -737,6 +738,21 @@ class LocalDB {
       list.push(token);
     }
     this.set(STORAGE_KEYS.PORTAL_TOKENS, list);
+  }
+
+  // --- Marcador de materialización de escalas autoadministradas (PSI-26) ---
+  // Evita reprocesar el mismo token de assessment en cada `pullAll()` una vez
+  // que su resultado ya se copió a la `PastEvaluation` del paciente. Simple
+  // marcador local, sin `enqueue` (no es un dato a sincronizar).
+  getMaterializedAssessmentIds(): string[] {
+    return this.get<string[]>(STORAGE_KEYS.MATERIALIZED_ASSESSMENTS, []);
+  }
+
+  markAssessmentMaterialized(tokenId: string): void {
+    const ids = this.getMaterializedAssessmentIds();
+    if (!ids.includes(tokenId)) {
+      this.set(STORAGE_KEYS.MATERIALIZED_ASSESSMENTS, [...ids, tokenId]);
+    }
   }
 
   // --- Security Config CRUD ---

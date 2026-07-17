@@ -160,5 +160,42 @@ describe("mappers portal tokens (PSI-25)", () => {
     expect(back.appointmentId).toBeUndefined();
     expect(back.usedAt).toBeUndefined();
     expect(back.action).toBeUndefined();
+    expect(back.meta).toBeUndefined();
+  });
+});
+
+describe("mappers portal tokens meta (PSI-26)", () => {
+  it("roundtrip de meta (instrumento, evaluationId, resultado, redFlagAnswers)", () => {
+    const t: PortalToken = {
+      id: "tok3",
+      token: "assess-secret",
+      patientId: "p1",
+      purpose: "assessment",
+      expiresAt: "2026-07-28T00:00:00.000Z",
+      createdAt: "2026-07-14T09:00:00.000Z",
+      meta: {
+        instrument: "PHQ-9",
+        evaluationId: "eval-1",
+        result: { instrument: "PHQ-9", rawScore: 12, maxScore: 27, severity: "Moderada" },
+        redFlagAnswers: { phq9_item9: 0 },
+        submittedAt: "2026-07-15T10:00:00.000Z",
+      },
+    };
+    const row = portalTokenToRow(t);
+    expect(row.meta).toEqual(t.meta);
+
+    const back = rowToPortalToken({ ...row, created_at: t.createdAt });
+    expect(back.purpose).toBe("assessment");
+    expect(back.meta).toEqual(t.meta);
+  });
+
+  it("tokens antiguos sin meta (PSI-25, appointment_confirm) siguen funcionando", () => {
+    const back = rowToPortalToken({
+      id: "tok-old", token: "x", patient_id: "p2",
+      purpose: "appointment_confirm",
+      expires_at: "2026-07-20T00:00:00.000Z",
+      meta: null,
+    });
+    expect(back.meta).toBeUndefined();
   });
 });

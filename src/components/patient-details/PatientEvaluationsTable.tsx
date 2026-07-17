@@ -1,8 +1,13 @@
 import React from "react";
-import { Award, Edit3, Trash2, CheckSquare } from "lucide-react";
+import { Award, Edit3, Trash2, CheckSquare, Send } from "lucide-react";
 import { PastEvaluation } from "../../types";
 import { isEvaluationOverdue, sortPendingEvaluations } from "../../utils/evaluations";
 import { toISODateLocal } from "../../utils/billing";
+
+// Instrumentos autoadministrables ofrecidos desde la ficha (PSI-26). El
+// catálogo real (con items+scale) vive en `src/utils/instruments.ts`; aquí
+// solo se listan los acrónimos para el selector del botón "Enviar escala".
+const SENDABLE_SCALES = ["PHQ-9", "GAD-7"];
 
 interface PatientEvaluationsTableProps {
   evaluations: PastEvaluation[];
@@ -10,6 +15,8 @@ interface PatientEvaluationsTableProps {
   onEdit: (ev: PastEvaluation) => void;
   onDelete: (evalId: string) => void;
   onMarkApplied: (ev: PastEvaluation) => void;
+  /** Envía una escala autoadministrable al paciente vía portal (PSI-26). */
+  onSendScale?: (instrument: string) => void;
 }
 
 // Tabla de evaluaciones clínicas y baremos aplicados.
@@ -19,6 +26,7 @@ export default function PatientEvaluationsTable({
   onEdit,
   onDelete,
   onMarkApplied,
+  onSendScale,
 }: PatientEvaluationsTableProps) {
   const today = toISODateLocal();
   // Vencidas primero, resto por fecha (PSI-19); las "pasado" quedan detrás.
@@ -35,12 +43,24 @@ export default function PatientEvaluationsTable({
             Evaluaciones Clínicas y Baremos
           </h3>
         </div>
-        <button
-          onClick={onCreate}
-          className="px-2 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-[10px] font-semibold cursor-pointer transition-colors"
-        >
-          + Nueva Evaluación (Wizard)
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onSendScale && SENDABLE_SCALES.map(acronym => (
+            <button
+              key={acronym}
+              onClick={() => onSendScale(acronym)}
+              title={`Enviar ${acronym} al paciente por el portal (sin login)`}
+              className="px-2 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-teal-950/30 dark:hover:text-teal-300 text-slate-600 dark:text-slate-300 rounded text-[10px] font-semibold cursor-pointer transition-colors flex items-center gap-1"
+            >
+              <Send className="h-3 w-3" /> Enviar {acronym}
+            </button>
+          ))}
+          <button
+            onClick={onCreate}
+            className="px-2 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-[10px] font-semibold cursor-pointer transition-colors"
+          >
+            + Nueva Evaluación (Wizard)
+          </button>
+        </div>
       </div>
 
       {/* Table of past evaluations */}

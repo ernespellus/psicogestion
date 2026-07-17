@@ -160,7 +160,50 @@ async function pullAll(): Promise<void> {
   // crea el servidor al enviar el recordatorio); por eso no está en `buildRow`
   // ni en `RECONCILABLE`.
   await pullTable("portal_tokens", rowToPortalToken, t => localDB.savePortalToken(t));
+  materializeAssessmentResults();
   await reconcileDeletions();
+}
+
+// ---------------------------------------------------------------------------
+// MATERIALIZACIÓN DE RESULTADOS DE ESCALAS AUTOADMINISTRADAS (PSI-26)
+//
+// El servidor NUNCA escribe directamente en `patients.past_evaluations`
+// (evitaría la misma clase de carrera last-write-wins sobre un agregado jsonb
+// propiedad del cliente que ya se corrigió en PSI-21). En su lugar guarda el
+// resultado calculado en `portal_tokens.meta` (tabla de solo-lectura del
+// cliente). Aquí, tras cada pull, el cliente del profesional busca tokens de
+// `purpose:"assessment"` ya usados con `meta.result` y rellena la
+// `PastEvaluation` pendiente (`meta.evaluationId`) que se pre-creó al enviar
+// la escala. 100% cliente, idempotente (no re-procesa un token ya marcado ni
+// una evaluación ya `pasado`).
+// ---------------------------------------------------------------------------
+export function materializeAssessmentResults(): void {
+  const tokens = localDB.getPortalTokens();
+  const materialized = new Set(localDB.getMaterializedAssessmentIds());
+
+  for (const token of tokens) {
+    if (token.purpose !== "assessment") continue;
+    if (!token.usedAt) continue;
+    if (materialized.has(token.id)) continue;
+    if (!token.meta?.result || !token.meta.evaluationId) continue;
+
+    const patient = localDB.getPatients().find(p => p.id === token.patientId);
+    const evaluation = patient?.pastEvaluations?.find(e => e.id === token.meta!.evaluationId);
+
+    if (patient && evaluation && evaluation.status !== "pasado") {
+      const updatedPatient = {
+        ...patient,
+        pastEvaluations: (patient.pastEvaluations || []).map(e =>
+          e.id === evaluation.id
+            ? { ...e, status: "pasado" as const, results: [token.meta!.result!] }
+            : e
+        ),
+      };
+      localDB.savePatient(updatedPatient);
+    }
+    // Siempre se marca, exista o no la evaluación (evita reprocesar en bucle).
+    localDB.markAssessmentMaterialized(token.id);
+  }
 }
 
 // ---------------------------------------------------------------------------
