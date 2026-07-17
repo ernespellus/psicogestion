@@ -304,10 +304,22 @@ export interface SystemNotification {
   recipientType: "patient" | "doctor";
   recipientName: string;
   message: string;
-  type: "appointment_reminder" | "invoice_payment" | "session_evolution" | "psychometric_decline" | "portal_action";
+  type: "appointment_reminder" | "invoice_payment" | "session_evolution" | "psychometric_decline" | "portal_action" | "portal_assessment" | "clinical_risk";
   date: string;
   channel: "email" | "whatsapp" | "system";
   status: "sent" | "pending" | "failed" | "blocked_no_consent";
+}
+
+// Metadatos de un token de portal `purpose:"assessment"` (PSI-26): qué escala,
+// qué `PastEvaluation` pendiente rellena, y el resultado ya calculado
+// server-side una vez el paciente responde (categoría especial RGPD Art. 9:
+// nunca loguear este objeto ni sus respuestas).
+export interface PortalTokenMeta {
+  instrument?: string;                    // acrónimo (assessment)
+  evaluationId?: string;                  // PastEvaluation pendiente a rellenar
+  result?: EvaluationResult;              // relleno al enviar (materialización cliente)
+  redFlagAnswers?: Record<string, number>;
+  submittedAt?: string;
 }
 
 // Token de un solo uso del portal mínimo del paciente (PSI-25): permite
@@ -324,6 +336,8 @@ export interface PortalToken {
   usedAt?: string;     // ISO; ausente = sin usar
   action?: "confirm" | "cancel" | "reschedule";
   createdAt: string;
+  /** Metadatos de escala autoadministrable (PSI-26); ausente en tokens de cita. */
+  meta?: PortalTokenMeta;
 }
 
 // Ajustes de la consulta (incluye la política de retención de datos)

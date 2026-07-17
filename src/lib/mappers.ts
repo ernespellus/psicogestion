@@ -288,6 +288,7 @@ export const portalTokenToRow = (t: PortalToken) => ({
   id: t.id, token: t.token, patient_id: t.patientId,
   appointment_id: t.appointmentId || null, purpose: t.purpose,
   expires_at: t.expiresAt, used_at: t.usedAt || null, action: t.action || null,
+  meta: t.meta ?? null,
 });
 
 // El secreto (`token`, un bearer válido para actuar sobre la cita) NUNCA se
@@ -300,4 +301,5 @@ export const rowToPortalToken = (r: any): PortalToken => ({
   appointmentId: r.appointment_id ?? undefined, purpose: r.purpose,
   expiresAt: r.expires_at, usedAt: r.used_at ?? undefined,
   action: r.action ?? undefined, createdAt: r.created_at ?? new Date().toISOString(),
+  meta: r.meta ?? undefined,
 });

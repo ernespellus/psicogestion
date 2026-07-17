@@ -14,6 +14,26 @@ export interface CutoffBand {
   severity: string;
 }
 
+// Autoadministración (PSI-26): escala Likert compartida por los ítems de un
+// instrumento y el propio ítem (pregunta + id estable). `redFlagStepId` conecta
+// un ítem concreto (p. ej. el 9 del PHQ-9) con el motor de banderas rojas
+// (`src/utils/redFlags.ts`) sin que la severidad global lo derive del total.
+export interface InstrumentOption {
+  value: number;
+  label: string;
+}
+
+export interface InstrumentScale {
+  preamble: string;
+  options: InstrumentOption[];
+}
+
+export interface InstrumentItem {
+  id: string;
+  text: string;
+  redFlagStepId?: string;
+}
+
 export interface Instrument {
   acronym: string;
   name: string;
@@ -21,7 +41,23 @@ export interface Instrument {
   /** Fuente de los puntos de corte (para citar en informes/dossier). */
   source: string;
   cutoffs: CutoffBand[];
+  /** true solo si tiene `items`+`scale` y puede ofrecerse en el portal (PSI-26). */
+  selfAdministrable?: boolean;
+  scale?: InstrumentScale;
+  /** Ítems ordenados; rawScore de autoadministración = suma de sus respuestas. */
+  items?: InstrumentItem[];
 }
+
+// Escala Likert 0-3 compartida por PHQ-9 y GAD-7 en su versión autoadministrable.
+const PHQ_GAD_SCALE: InstrumentScale = {
+  preamble: "Durante las últimas 2 semanas, ¿con qué frecuencia le han molestado los siguientes problemas?",
+  options: [
+    { value: 0, label: "Nunca" },
+    { value: 1, label: "Varios días" },
+    { value: 2, label: "Más de la mitad de los días" },
+    { value: 3, label: "Casi todos los días" },
+  ],
+};
 
 export const INSTRUMENTS: Record<string, Instrument> = {
   "PHQ-9": {
@@ -36,6 +72,19 @@ export const INSTRUMENTS: Record<string, Instrument> = {
       { min: 15, max: 19, severity: "Moderadamente grave" },
       { min: 20, max: 27, severity: "Grave" },
     ],
+    selfAdministrable: true,
+    scale: PHQ_GAD_SCALE,
+    items: [
+      { id: "phq9_1", text: "Poco interés o placer en hacer las cosas." },
+      { id: "phq9_2", text: "Se ha sentido decaído/a, deprimido/a o sin esperanza." },
+      { id: "phq9_3", text: "Dificultad para dormir, mantenerse dormido/a o ha dormido demasiado." },
+      { id: "phq9_4", text: "Cansancio o poca energía." },
+      { id: "phq9_5", text: "Poco apetito o comer en exceso." },
+      { id: "phq9_6", text: "Sentirse mal consigo mismo/a, un fracaso, o haber decepcionado a su familia." },
+      { id: "phq9_7", text: "Dificultad para concentrarse (leer, ver televisión)." },
+      { id: "phq9_8", text: "Moverse o hablar tan despacio que otros lo notarían, o lo contrario, inquieto/a y agitado/a." },
+      { id: "phq9_9", text: "Pensamientos de que estaría mejor muerto/a o de hacerse daño de alguna manera.", redFlagStepId: "phq9_item9" },
+    ],
   },
   "GAD-7": {
     acronym: "GAD-7",
@@ -47,6 +96,17 @@ export const INSTRUMENTS: Record<string, Instrument> = {
       { min: 5, max: 9, severity: "Leve" },
       { min: 10, max: 14, severity: "Moderada" },
       { min: 15, max: 21, severity: "Grave" },
+    ],
+    selfAdministrable: true,
+    scale: PHQ_GAD_SCALE,
+    items: [
+      { id: "gad7_1", text: "Nervioso/a, ansioso/a o con los nervios de punta." },
+      { id: "gad7_2", text: "No poder parar o controlar la preocupación." },
+      { id: "gad7_3", text: "Preocuparse demasiado por diferentes cosas." },
+      { id: "gad7_4", text: "Dificultad para relajarse." },
+      { id: "gad7_5", text: "Tan inquieto/a que cuesta quedarse quieto/a." },
+      { id: "gad7_6", text: "Molestarse o irritarse fácilmente." },
+      { id: "gad7_7", text: "Miedo a que algo terrible pudiera pasar." },
     ],
   },
   "BDI-II": {

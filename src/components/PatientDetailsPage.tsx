@@ -45,7 +45,9 @@ import PatientEvaluationsTable from "./patient-details/PatientEvaluationsTable";
 import ClinicalNotesList from "./patient-details/ClinicalNotesList";
 import PatientAuditLog from "./patient-details/PatientAuditLog";
 import PsychometricChart from "./patient-details/PsychometricChart";
+import SendScaleLinkModal from "./patient-details/SendScaleLinkModal";
 import { DecisionFlowAssistant, MotivoConsultaTriage } from "../features/evaluaciones";
+import { createAssessmentLink } from "../lib/assessmentApi";
 
 interface PatientDetailsPageProps {
   patientId: string;
@@ -102,6 +104,8 @@ export default function PatientDetailsPage({
   const [wizardInitialStep, setWizardInitialStep] = useState<number | undefined>(undefined);
   // Confirmación de borrado de evaluación (modal propio, con aviso de diagnósticos vinculados).
   const [deletingEvaluation, setDeletingEvaluation] = useState<PastEvaluation | null>(null);
+  // Envío de escala autoadministrable vía portal (PSI-26): estado del modal.
+  const [sendingScale, setSendingScale] = useState<{ instrument: string; link: string | null; loading: boolean; error: string | null } | null>(null);
   // Asistente de evaluación guiada (PSI-21c): flujo de decisión clínica determinista.
   const [showDecisionFlowAssistant, setShowDecisionFlowAssistant] = useState(false);
   // Triaje de motivo de consulta (PSI-48): flujo + triaje que precargan el asistente
@@ -958,6 +962,45 @@ export default function PatientDetailsPage({
 
     setDeletingEvaluation(null);
     onPatientUpdated();
+  };
+
+  // Enviar escala autoadministrable (PSI-26): crea una PastEvaluation pendiente
+  // (mismo patrón client-owned que el resto de la ficha) y pide al backend un
+  // enlace de portal de un solo uso para que el paciente la responda sin login.
+  const handleSendScale = async (instrument: string) => {
+    if (!patient) return;
+
+    const evalId = `eval-${Date.now()}`;
+    const pendingEval: PastEvaluation = {
+      id: evalId,
+      patientId: patient.id,
+      date: toISODateLocal(),
+      tests: instrument,
+      status: "pendiente",
+    };
+    const updatedPatient: Patient = {
+      ...patient,
+      pastEvaluations: [...(patient.pastEvaluations || []), pendingEval],
+    };
+    localDB.savePatient(updatedPatient);
+    setPatient(updatedPatient);
+
+    localDB.addAuditLog({
+      patientId: patient.id,
+      patientName: patient.name,
+      action: "escala_enviada",
+      details: `Escala ${instrument} enviada al paciente vía portal (evaluación pendiente ${evalId}).`,
+    });
+
+    onPatientUpdated();
+
+    setSendingScale({ instrument, link: null, loading: true, error: null });
+    const result = await createAssessmentLink(patient.id, evalId, instrument);
+    if (result.ok && result.link) {
+      setSendingScale({ instrument, link: result.link, loading: false, error: null });
+    } else {
+      setSendingScale({ instrument, link: null, loading: false, error: result.error || "No se pudo generar el enlace." });
+    }
   };
 
   // Save Genogram Data
@@ -1889,6 +1932,7 @@ export default function PatientDetailsPage({
                   setWizardInitialStep(3);
                   setShowEvaluationWizard(true);
                 }}
+                onSendScale={handleSendScale}
               />
 
               {/* Evaluación guiada (PSI-21c): flujo de decisión clínica determinista,
@@ -1987,6 +2031,17 @@ export default function PatientDetailsPage({
           report={previewingReport}
           patient={patient}
           onClose={() => setPreviewingReport(null)}
+        />
+      )}
+
+      {/* --- Enviar escala autoadministrable (PSI-26) --- */}
+      {sendingScale && (
+        <SendScaleLinkModal
+          instrument={sendingScale.instrument}
+          link={sendingScale.link}
+          loading={sendingScale.loading}
+          error={sendingScale.error}
+          onClose={() => setSendingScale(null)}
         />
       )}
 

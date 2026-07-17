@@ -354,6 +354,11 @@ create table if not exists portal_tokens (
 create index if not exists idx_portal_tokens_owner on portal_tokens(owner_id);
 create index if not exists idx_portal_tokens_token on portal_tokens(token);
 
+-- Additive (PSI-26): metadatos del instrumento autoadministrable y su
+-- resultado calculado. Nullable — los tokens de `appointment_confirm` (PSI-25)
+-- nunca la usan y siguen funcionando sin ella.
+alter table portal_tokens add column if not exists meta jsonb;
+
 -- =============================================================================
 -- GENOGRAMAS (uno por paciente)
 -- =============================================================================

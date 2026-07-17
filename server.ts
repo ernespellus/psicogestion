@@ -15,6 +15,8 @@ import { TRIAGE_SYMPTOMS } from "./src/generated/triageSymptoms";
 import { filterTriageToDictionary } from "./src/utils/triage";
 import { classifyToken, actionToAppointmentUpdate, toPortalView, isValidPortalAction } from "./src/utils/portal";
 import { createRateLimiter } from "./src/utils/rateLimit";
+import { getSelfAdministrableInstrument, validateAssessmentAnswers, scoreAssessment } from "./src/utils/assessments";
+import { evaluateRedFlags } from "./src/utils/redFlags";
 
 // Load environment variables
 dotenv.config();
@@ -453,6 +455,248 @@ app.post("/api/portal/appointment/:token", portalRateLimit, async (req, res) => 
   } catch (err: any) {
     console.error("[portal] fallo procesando acción:", err.message);
     res.status(500).json({ error: "Fallo al procesar la acción", code: "PORTAL_ACTION_FAILED" });
+  }
+});
+
+// =============================================================================
+// 4c. ESCALAS AUTOADMINISTRABLES EN EL PORTAL (PSI-26) — extensión de
+// `purpose:"assessment"` sobre el MISMO motor de tokens de PSI-25 (un solo
+// uso, claim atómico, `portalRateLimit`). No toca los endpoints de
+// `appointment_confirm` de arriba. Caducidad más larga (14 días: el paciente
+// puede tardar días en responder una escala) frente a las 2h de gracia de cita.
+// =============================================================================
+
+const ASSESSMENT_TTL_MS = 14 * 24 * 3600_000;
+
+// (a) Autenticado — el profesional genera el enlace de una escala para un
+// paciente y una `PastEvaluation` pendiente concretos (creada por el cliente).
+app.post("/api/portal/assessment", requireAuth, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  const { patientId, evaluationId, instrument } = req.body || {};
+  if (typeof patientId !== "string" || typeof evaluationId !== "string" || typeof instrument !== "string") {
+    return res.status(400).json({ error: "Datos incompletos", code: "BAD_REQUEST" });
+  }
+  if (!getSelfAdministrableInstrument(instrument)) {
+    return res.status(400).json({ error: "Instrumento no autoadministrable", code: "BAD_INSTRUMENT" });
+  }
+  try {
+    // Ownership: defensa en profundidad — el paciente debe pertenecer al
+    // profesional autenticado (RLS ya lo garantizaría con anon key, pero aquí
+    // usamos service key y hay que comprobarlo a mano).
+    const { data: patient, error: patientErr } = await supabaseAdmin
+      .from("patients")
+      .select("id")
+      .eq("id", patientId)
+      .eq("owner_id", (req as any).userId)
+      .maybeSingle();
+    if (patientErr) throw patientErr;
+    if (!patient) {
+      return res.status(404).json({ error: "Paciente no encontrado", code: "PATIENT_NOT_FOUND" });
+    }
+
+    const token = generatePortalTokenSecret();
+    const expiresAt = new Date(Date.now() + ASSESSMENT_TTL_MS).toISOString();
+    const { error: insertErr } = await supabaseAdmin.from("portal_tokens").insert({
+      id: crypto.randomUUID(),
+      owner_id: (req as any).userId,
+      token,
+      patient_id: patientId,
+      purpose: "assessment",
+      expires_at: expiresAt,
+      meta: { instrument, evaluationId },
+    });
+    if (insertErr) throw insertErr;
+
+    res.json({ link: buildPortalLink(token), expiresAt });
+  } catch (err: any) {
+    console.error("[portal] fallo generando token de escala:", err.message);
+    res.status(500).json({ error: "Fallo al generar el enlace", code: "PORTAL_ASSESSMENT_CREATE_FAILED" });
+  }
+});
+
+// (b) Resolver público ligero: distingue el `purpose` de un token sin exponer
+// más datos, para que la página del portal elija qué vista renderizar.
+app.get("/api/portal/token/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  try {
+    const { data: row, error } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("used_at, expires_at, purpose")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (error) throw error;
+
+    const state = classifyToken(row, Date.now());
+    res.json({ state, purpose: state === "valid" ? row!.purpose : undefined });
+  } catch (err: any) {
+    console.error("[portal] fallo resolviendo token:", err.message);
+    res.status(500).json({ error: "Fallo al consultar el enlace", code: "PORTAL_LOOKUP_FAILED" });
+  }
+});
+
+// (c) Público — cuestionario. Nunca expone patient_id/dni/notas/diagnósticos ni
+// otras evaluaciones: solo el nombre de pila y las preguntas del instrumento.
+app.get("/api/portal/assessment/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  try {
+    const { data: row, error } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, purpose, expires_at, used_at, meta")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (error) throw error;
+
+    const state = classifyToken(row, Date.now());
+    if (state !== "valid" || !row || row.purpose !== "assessment") {
+      return res.json({ state: state === "valid" ? "not_found" : state });
+    }
+
+    const inst = getSelfAdministrableInstrument(row.meta?.instrument);
+    if (!inst || !inst.items || !inst.scale) {
+      return res.json({ state: "not_found" });
+    }
+
+    const { data: patient } = await supabaseAdmin
+      .from("patients")
+      .select("name")
+      .eq("id", row.patient_id)
+      .maybeSingle();
+    const firstName = (patient?.name || "").trim().split(/\s+/)[0] || "";
+
+    res.json({
+      state: "valid",
+      purpose: "assessment",
+      firstName,
+      instrument: {
+        acronym: inst.acronym,
+        name: inst.name,
+        scale: inst.scale,
+        items: inst.items.map(i => ({ id: i.id, text: i.text })),
+      },
+    });
+  } catch (err: any) {
+    console.error("[portal] fallo consultando escala:", err.message);
+    res.status(500).json({ error: "Fallo al consultar el enlace", code: "PORTAL_ASSESSMENT_LOOKUP_FAILED" });
+  }
+});
+
+// (d) Público — envío de respuestas. Cualquier patientId/instrument del body
+// se ignora: todo se deriva del token (aislamiento entre pacientes). Orden
+// crítico: validar ANTES del claim atómico para no "quemar" el token con un
+// envío malformado; el claim sigue protegiendo frente al doble envío legítimo.
+app.post("/api/portal/assessment/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  try {
+    const { data: row, error: lookupErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, purpose, expires_at, used_at, meta")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (lookupErr) throw lookupErr;
+
+    const preState = classifyToken(row, Date.now());
+    if (preState !== "valid" || !row || row.purpose !== "assessment") {
+      return res.json({ state: preState === "valid" ? "not_found" : preState });
+    }
+
+    const instrument = row.meta?.instrument;
+    const v = validateAssessmentAnswers(instrument, req.body?.answers);
+    if (v.ok === false) {
+      return res.status(400).json({ error: v.error, code: "BAD_ANSWERS" });
+    }
+
+    // Claim atómico (idéntico patrón que appointment): protege el doble envío.
+    const { data: claimed, error: claimErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .update({ used_at: new Date().toISOString() })
+      .eq("token", req.params.token)
+      .is("used_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .select("id, owner_id, patient_id, meta")
+      .maybeSingle();
+    if (claimErr) throw claimErr;
+
+    if (!claimed) {
+      const { data: freshRow } = await supabaseAdmin
+        .from("portal_tokens")
+        .select("used_at, expires_at")
+        .eq("token", req.params.token)
+        .maybeSingle();
+      const state = classifyToken(freshRow, Date.now());
+      return res.json({ state: state === "valid" ? "used" : state });
+    }
+
+    const { result, redFlagAnswers } = scoreAssessment(instrument, v.values);
+    const flags = evaluateRedFlags({ answers: redFlagAnswers, results: [result] });
+    const submittedAt = new Date().toISOString();
+
+    await supabaseAdmin
+      .from("portal_tokens")
+      .update({ meta: { ...claimed.meta, result, redFlagAnswers, submittedAt } })
+      .eq("id", claimed.id);
+
+    const { data: patient } = await supabaseAdmin
+      .from("patients")
+      .select("name")
+      .eq("id", claimed.patient_id)
+      .maybeSingle();
+    const patientName = patient?.name || "Paciente";
+
+    // Notificación de escala completada — SIN puntuación en el mensaje (el
+    // score va estructurado en la ficha, nunca en un texto que podría verse
+    // en previews de notificación).
+    await supabaseAdmin.from("notifications").upsert({
+      id: `notif-assess-${claimed.id}`,
+      owner_id: claimed.owner_id,
+      recipient_type: "doctor",
+      recipient_name: patientName,
+      message: `${patientName} ha completado el cuestionario «${instrument}».`,
+      type: "portal_assessment",
+      channel: "system",
+      status: "sent",
+      date: submittedAt,
+    }, { onConflict: "id" });
+
+    // Ítem 9 del PHQ-9 (u otro ítem con `redFlagStepId`) positivo → alerta
+    // urgente inmediata, server-side (no depende de que el profesional pulldee).
+    if (flags.length > 0) {
+      await supabaseAdmin.from("notifications").upsert({
+        id: `notif-risk-${claimed.id}`,
+        owner_id: claimed.owner_id,
+        recipient_type: "doctor",
+        recipient_name: patientName,
+        message: `🚨 URGENTE: ${patientName} ha marcado indicadores de riesgo en «${instrument}». Revisa la ficha y contacta con el paciente.`,
+        type: "clinical_risk",
+        channel: "system",
+        status: "sent",
+        date: submittedAt,
+      }, { onConflict: "id" });
+    }
+
+    await supabaseAdmin.from("audit_logs").insert({
+      id: crypto.randomUUID(),
+      owner_id: claimed.owner_id,
+      patient_id: claimed.patient_id,
+      patient_name: patientName,
+      action: "portal_escala_completada",
+      details: "Escala autoadministrada recibida vía portal (token de un solo uso).",
+      timestamp: submittedAt,
+    });
+
+    // El body de respuesta NO incluye score ni severidad: el portal nunca
+    // muestra la puntuación al paciente (decisión de seguridad clínica).
+    res.json({ state: "ok" });
+  } catch (err: any) {
+    console.error("[portal] fallo procesando escala:", err.message);
+    res.status(500).json({ error: "Fallo al procesar la escala", code: "PORTAL_ASSESSMENT_FAILED" });
   }
 });
 
