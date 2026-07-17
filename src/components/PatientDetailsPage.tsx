@@ -964,13 +964,25 @@ export default function PatientDetailsPage({
     onPatientUpdated();
   };
 
-  // Enviar escala autoadministrable (PSI-26): crea una PastEvaluation pendiente
-  // (mismo patrón client-owned que el resto de la ficha) y pide al backend un
-  // enlace de portal de un solo uso para que el paciente la responda sin login.
+  // Enviar escala autoadministrable (PSI-26): pide primero el token al backend
+  // (el id de la evaluación pendiente va en el body, `crypto.randomUUID()` —
+  // patrón client-owned del proyecto) y SOLO si responde OK crea/encola la
+  // `PastEvaluation` pendiente. Si el backend falla (401/503, p. ej. modo
+  // solo-local sin Supabase), no debe quedar ninguna evaluación huérfana que
+  // luego aparezca como "vencida" (PSI-19).
   const handleSendScale = async (instrument: string) => {
     if (!patient) return;
 
-    const evalId = `eval-${Date.now()}`;
+    const evalId = crypto.randomUUID();
+
+    setSendingScale({ instrument, link: null, loading: true, error: null });
+    const result = await createAssessmentLink(patient.id, evalId, instrument);
+    if (!result.ok || !result.link) {
+      setSendingScale({ instrument, link: null, loading: false, error: result.error || "No se pudo generar el enlace." });
+      return;
+    }
+    setSendingScale({ instrument, link: result.link, loading: false, error: null });
+
     const pendingEval: PastEvaluation = {
       id: evalId,
       patientId: patient.id,
@@ -993,14 +1005,6 @@ export default function PatientDetailsPage({
     });
 
     onPatientUpdated();
-
-    setSendingScale({ instrument, link: null, loading: true, error: null });
-    const result = await createAssessmentLink(patient.id, evalId, instrument);
-    if (result.ok && result.link) {
-      setSendingScale({ instrument, link: result.link, loading: false, error: null });
-    } else {
-      setSendingScale({ instrument, link: null, loading: false, error: result.error || "No se pudo generar el enlace." });
-    }
   };
 
   // Save Genogram Data
