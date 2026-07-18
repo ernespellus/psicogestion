@@ -4,12 +4,13 @@
  */
 
 import React, { useState, useEffect, useRef } from "react";
-import { Sparkles, Brain, Cpu, Clock, CheckCircle, Mic, MicOff, Search, Book, HelpCircle, Plus, X, Tag, AlertTriangle, FileText, Loader } from "lucide-react";
+import { Sparkles, Brain, Cpu, Clock, CheckCircle, Mic, MicOff, Search, Book, HelpCircle, Plus, X, Tag, AlertTriangle, FileText, Loader, Hash } from "lucide-react";
 import { localDB } from "../utils/localDB";
 import { apiFetch } from "../lib/api";
 import { structureNote } from "../lib/structureNoteApi";
 import { getSoapTemplate } from "../utils/soapTemplate";
 import { searchCIE11, CIE11Diagnosis, CIE11_DIAGNOSES } from "../utils/cie11";
+import { getSnippetSuggestions, useSnippet, Snippet } from "../utils/snippets";
 
 interface InteractiveNoteWriterProps {
   value: string;
@@ -33,6 +34,8 @@ export default function InteractiveNoteWriter({
   patientId,
 }: InteractiveNoteWriterProps) {
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  // Snippet suggestions (PSI-31): when last word starts with "/", show snippet triggers
+  const [snippetSuggestions, setSnippetSuggestions] = useState<Snippet[]>([]);
   const [isStructuring, setIsStructuring] = useState(false);
   const [structureError, setStructureError] = useState("");
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
@@ -51,31 +54,40 @@ export default function InteractiveNoteWriter({
   const [cieResults, setCieResults] = useState<CIE11Diagnosis[]>([]);
 
   // Parse the word under/before the cursor to generate autocomplete suggestions
+  // AND snippet triggers (PSI-31): / triggers show snippet expansions
   useEffect(() => {
     if (!value) {
       setSuggestions([]);
+      setSnippetSuggestions([]);
       return;
     }
 
     const cursorPosition = textareaRef.current?.selectionStart || value.length;
     const textBeforeCursor = value.substring(0, cursorPosition);
-    
+
     // Split into words, filter out trailing whitespace
     const words = textBeforeCursor.trim().split(/\s+/);
     if (words.length === 0) {
       setSuggestions([]);
+      setSnippetSuggestions([]);
       return;
     }
 
     const lastWord = words[words.length - 1] || "";
     const contextWord = words.length > 1 ? words[words.length - 2] : undefined;
 
-    if (lastWord.length >= 2) {
+    if (lastWord.startsWith("/")) {
+      // Snippet trigger mode (PSI-31): show matching snippets, no vocabulary
+      setSuggestions([]);
+      setSnippetSuggestions(getSnippetSuggestions(lastWord));
+    } else if (lastWord.length >= 2) {
       // Local adaptive dictionary search
+      setSnippetSuggestions([]);
       const localSuggestions = localDB.getSuggestions(lastWord, contextWord);
       setSuggestions(localSuggestions);
     } else {
       setSuggestions([]);
+      setSnippetSuggestions([]);
     }
   }, [value]);
 
@@ -248,6 +260,51 @@ export default function InteractiveNoteWriter({
     }, 50);
   };
 
+  /** Expand a snippet trigger into its full text (PSI-31). */
+  const handleSnippetClick = (snippet: Snippet) => {
+    if (!textareaRef.current) return;
+
+    const textarea = textareaRef.current;
+    const selectionStart = textarea.selectionStart;
+    const selectionEnd = textarea.selectionEnd;
+
+    const textBeforeCursor = value.substring(0, selectionStart);
+    const textAfterCursor = value.substring(selectionEnd);
+
+    // Find the /trigger being typed (last word starting with /)
+    const words = textBeforeCursor.split(/(\s+)/);
+    let triggerWord = "";
+    let triggerWordIndex = -1;
+    for (let i = words.length - 1; i >= 0; i--) {
+      if (words[i].trim().length > 0) {
+        if (words[i].trim().startsWith("/")) {
+          triggerWord = words[i].trim();
+          triggerWordIndex = i;
+        }
+        break;
+      }
+    }
+
+    if (triggerWordIndex < 0) return;
+
+    // Replace the trigger with the expanded text
+    words[triggerWordIndex] = snippet.expanded;
+    const newTextBeforeCursor = words.join("");
+    const newValue = newTextBeforeCursor + textAfterCursor;
+
+    onChange(newValue);
+
+    // Track usage for frequency sorting
+    useSnippet(snippet.trigger);
+
+    // Refocus and place cursor at end of expanded text
+    setTimeout(() => {
+      textarea.focus();
+      const newPos = newTextBeforeCursor.length;
+      textarea.setSelectionRange(newPos, newPos);
+    }, 50);
+  };
+
   const handleSuggestionClick = (suggestion: string) => {
     if (!textareaRef.current) return;
 
@@ -284,6 +341,7 @@ export default function InteractiveNoteWriter({
       textarea.setSelectionRange(newCursorPos, newCursorPos);
     }, 50);
   };
+
 
   const handleInjectCie11 = (diag: CIE11Diagnosis) => {
     if (!textareaRef.current) return;
@@ -353,9 +411,24 @@ export default function InteractiveNoteWriter({
         </span>
 
         {/* Suggestion Pills */}
-        {suggestions.length === 0 && aiSuggestions.length === 0 && !aiLoading && (
-          <span className="text-slate-400 italic mr-2">Escribe términos clínicos...</span>
+        {suggestions.length === 0 && aiSuggestions.length === 0 && snippetSuggestions.length === 0 && !aiLoading && (
+          <span className="text-slate-400 italic mr-2">Escribe términos clínicos o "/" para atajos...</span>
         )}
+
+        {/* Snippet Suggestions (PSI-31): shown when last word starts with "/" */}
+        {snippetSuggestions.map((snippet) => (
+          <button
+            key={`snippet-${snippet.trigger}`}
+            type="button"
+            onClick={() => handleSnippetClick(snippet)}
+            className="px-2 py-0.5 bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/30 dark:hover:bg-violet-900/50 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800/60 rounded text-[11px] cursor-pointer transition-colors flex items-center gap-1 font-sans max-w-[200px]"
+            title={snippet.expanded.replace(/\n/g, ' ').slice(0, 80)}
+          >
+            <Hash className="h-3 w-3 text-violet-400 shrink-0" />
+            <span className="font-semibold">{snippet.trigger}</span>
+            <span className="text-violet-400 truncate italic text-[10px]"> {snippet.expanded.replace(/\n/g, ' ').slice(0, 30)}</span>
+          </button>
+        ))}
 
         {/* Local Adaptive ML Suggestions */}
         {suggestions.map((sug) => (

@@ -57,10 +57,13 @@ export default function DashboardView({ onNavigate, masterKey, onKeyRotated }: D
   const [retentionModalOpen, setRetentionModalOpen] = useState(false);
   const [retentionYears, setRetentionYears] = useState<number>(() => localDB.getSettings().retentionYears);
   const [retentionSaved, setRetentionSaved] = useState(false);
+  // PSI-31 — Precio por defecto de sesión (facturación)
+  const [defaultSessionPrice, setDefaultSessionPrice] = useState<number>(() => localDB.getSettings().defaultSessionPrice ?? 60);
 
   const handleSaveRetention = () => {
-    const saved = localDB.saveSettings({ ...localDB.getSettings(), retentionYears });
+    const saved = localDB.saveSettings({ ...localDB.getSettings(), retentionYears, defaultSessionPrice });
     setRetentionYears(saved.retentionYears);
+    setDefaultSessionPrice(saved.defaultSessionPrice ?? 60);
     setRetentionSaved(true);
     setTimeout(() => setRetentionSaved(false), 2500);
   };
@@ -744,6 +747,25 @@ export default function DashboardView({ onNavigate, masterKey, onKeyRotated }: D
               />
             </div>
 
+            {/* PSI-31 — Precio por defecto de sesión */}
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                Precio por defecto de sesión (€): <span className="font-mono text-teal-600 dark:text-teal-400 font-bold">{defaultSessionPrice} €</span>
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={999}
+                  step={5}
+                  value={defaultSessionPrice}
+                  onChange={(e) => setDefaultSessionPrice(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-24 px-2 py-1 border border-slate-200 dark:border-slate-800 rounded-md text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono"
+                />
+                <span className="text-[10px] text-slate-400">usado al crear facturas automáticamente y en el portal del paciente</span>
+              </div>
+            </div>
+
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               {retentionSaved && (
                 <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 mr-auto">
@@ -754,7 +776,7 @@ export default function DashboardView({ onNavigate, masterKey, onKeyRotated }: D
                 Cerrar
               </button>
               <button onClick={handleSaveRetention} className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-xs font-semibold cursor-pointer">
-                Guardar periodo
+                Guardar ajustes
               </button>
             </div>
           </div>

@@ -31,6 +31,8 @@ import {
   CalendarPlus,
   ArrowUpCircle,
   ClipboardList,
+  Play,
+  Copy,
 } from "lucide-react";
 import { localDB } from "../utils/localDB";
 import { Appointment, Patient, SessionNote } from "../types";
@@ -42,6 +44,7 @@ import { downloadAppointmentICS } from "../utils/ics";
 import VoiceSchedulerAssistant from "./VoiceSchedulerAssistant";
 import MiniMonthCalendar from "./MiniMonthCalendar";
 import SessionBriefing from "./SessionBriefing";
+import SessionTimer from "./SessionTimer";
 
 interface ProfessionalAgendaProps {
   cryptoKey: CryptoKey | null;
@@ -134,6 +137,12 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
 
   // Briefing pre-sesión (PSI-29): paciente para el que se está mostrando el modal "Preparar sesión".
   const [briefingPatientId, setBriefingPatientId] = useState<string | null>(null);
+
+  // Sesión activa con temporizador (PSI-31): cita en curso + marca de tiempo de inicio.
+  const [activeSession, setActiveSession] = useState<{ app: Appointment; startMs: number } | null>(null);
+
+  // Notificación 5-min: solo se muestra una vez por sesión.
+  const [fiveMinWarningShown, setFiveMinWarningShown] = useState(false);
 
   // El aviso general de agenda desaparece solo a los pocos segundos.
   useEffect(() => {
@@ -279,7 +288,22 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
     loadData();
   };
 
-  const handleUpdateStatus = (app: Appointment, status: "completed" | "canceled" | "no_show") => {
+  /** Marca una cita como "in_progress" e inicia el temporizador (PSI-31). */
+  const handleStartSession = (app: Appointment) => {
+    const updated: Appointment = { ...app, status: "in_progress" };
+    localDB.saveAppointment(updated);
+    setActiveSession({ app: updated, startMs: Date.now() });
+    setFiveMinWarningShown(false);
+    loadData();
+    setAgendaMsg({ text: `Sesión con ${app.patientName} iniciada — ${app.durationMinutes} min.`, ok: true });
+  };
+
+  const handleUpdateStatus = (app: Appointment, status: "completed" | "canceled" | "no_show" | "in_progress") => {
+    // Si se marca como completed/canceled/no_show una sesión que estaba en curso, limpiar el timer
+    if (activeSession?.app.id === app.id) {
+      setActiveSession(null);
+      setFiveMinWarningShown(false);
+    }
     localDB.saveAppointment({ ...app, status });
     const freshApps = localDB.getAppointments();
 
@@ -327,6 +351,26 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
     setAgendaMsg({ text: `Cita de ${moved.patientName} adelantada al ${new Date(moved.date).toLocaleDateString("es-ES")} a las ${moved.time}. Recuerda avisar al paciente.`, ok: true });
     setFreedSlot(null);
     loadData();
+  };
+
+  /** Duplica una cita existente como serie semanal (PSI-31).
+   *  Abre el modal de creación pre-rellenado con la cita original para
+   *  que el profesional ajuste fecha inicial y número de semanas. */
+  const handleDuplicateAsRecurringSeries = (app: Appointment) => {
+    setSelectedPatientId(app.patientId);
+    setSelectedTime(app.time);
+    setDurationMinutes(app.durationMinutes);
+    setNotes(app.notes ?? "");
+    setNotifyEmail(app.patientNotificationEmail);
+    setNotifyWhatsApp(app.patientNotificationWhatsApp);
+    setRepeatWeekly(true);
+    setRepeatWeeks(4);
+    // Abrir el modal de creación con la fecha del día siguiente
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    setSelectedDate(tomorrow);
+    setShowModal(true);
+    setAgendaMsg({ text: `Serie semanal basada en la cita de ${app.patientName} del ${new Date(app.date).toLocaleDateString("es-ES")}. Ajusta fecha y semanas.`, ok: true });
   };
 
   // Suelta una cita arrastrada sobre un hueco (fecha + hora) y la reprograma.
@@ -516,6 +560,35 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
     <div className="space-y-4 font-sans h-full flex flex-col">
       {/* Cabecera del Calendario */}
       <div className="flex flex-wrap justify-between items-center gap-3 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md p-4 rounded-2xl border border-white/20 dark:border-slate-800/50 shadow-sm">
+        {/* Sesión activa con temporizador (PSI-31) */}
+        {activeSession && (
+          <div className="w-full flex items-center gap-3 px-3 py-2 mb-2 bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/60 rounded-xl">
+            <Play className="h-4 w-4 text-teal-600 shrink-0" />
+            <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+              Sesión activa: <span className="font-bold">{activeSession.app.patientName}</span>
+            </span>
+            <SessionTimer
+              durationMinutes={activeSession.app.durationMinutes}
+              startTimeMs={activeSession.startMs}
+              onFiveMinutesLeft={() => {
+                if (!fiveMinWarningShown) {
+                  setFiveMinWarningShown(true);
+                  setAgendaMsg({ text: `⏰ ¡Quedan 5 minutos en la sesión con ${activeSession.app.patientName}!`, ok: false });
+                }
+              }}
+            />
+            <button
+              onClick={() => {
+                setActiveSession(null);
+                setFiveMinWarningShown(false);
+              }}
+              className="ml-auto p-1 text-teal-400 hover:text-teal-700 dark:hover:text-teal-300 cursor-pointer"
+              title="Ocultar temporizador"
+            >
+              <XCircle className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <CalendarIcon className="h-6 w-6 text-teal-600" />
@@ -702,6 +775,24 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
                                 )}
                                 {isOpen && (
                                   <>
+                                    {/* PSI-31 — Iniciar sesión (solo citas programadas de hoy) */}
+                                    {isToday && (
+                                      <button
+                                        onClick={() => handleStartSession(app)}
+                                        className="p-1.5 text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 rounded-lg cursor-pointer transition-all"
+                                        title="Iniciar sesión (arranca el temporizador)"
+                                      >
+                                        <Play className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
+                                    {/* PSI-31 — Duplicar como serie semanal */}
+                                    <button
+                                      onClick={() => handleDuplicateAsRecurringSeries(app)}
+                                      className="p-1.5 text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg cursor-pointer transition-all"
+                                      title="Duplicar como serie semanal"
+                                    >
+                                      <Copy className="h-3.5 w-3.5" />
+                                    </button>
                                     <button
                                       onClick={() => handleSendReminder(app)}
                                       disabled={sendingId === app.id}

@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from "react";
-import { DollarSign, FileSpreadsheet, Plus, Trash2, Check, CreditCard, RefreshCw, Filter, ShieldCheck, Download, AlertCircle } from "lucide-react";
+import { DollarSign, FileSpreadsheet, Plus, Trash2, Check, CreditCard, RefreshCw, Filter, ShieldCheck, Download, AlertCircle, Copy } from "lucide-react";
 import { localDB } from "../utils/localDB";
 import { Invoice, InvoiceItem, Patient } from "../types";
 import { exportProtectedXlsx, deriveExportPassword, exportPasswordHint } from "../utils/protectedExport";
@@ -31,7 +31,8 @@ export default function BillingManager() {
   // New Invoice Form (nace en borrador — PSI-40)
   const [selectedPatientId, setSelectedPatientId] = useState("");
   const [itemDescription, setItemDescription] = useState("Sesión de Psicoterapia Individual");
-  const [sessionPrice, setSessionPrice] = useState(60);
+  // PSI-31: usa el precio por defecto de los ajustes de la consulta
+  const [sessionPrice, setSessionPrice] = useState(localDB.getSettings().defaultSessionPrice ?? 60);
   const [sessionCount, setSessionCount] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState<"transfer" | "bizum" | "card" | "cash">("transfer");
   const [applyIva, setApplyIva] = useState(false);
@@ -137,6 +138,23 @@ export default function BillingManager() {
       localDB.deleteInvoice(id);
       loadData();
     }
+  };
+
+  /** Duplica una factura existente como nuevo borrador (PSI-31). */
+  const handleDuplicateInvoice = (inv: Invoice) => {
+    const duplicate: Invoice = {
+      ...inv,
+      id: `inv-${Date.now()}`,
+      invoiceNumber: "", // nace como borrador — sin número hasta emitir
+      issueDate: new Date().toISOString().split("T")[0],
+      dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+      status: "draft",
+      paymentMethod: undefined,
+      paymentDate: undefined,
+      rectifies: undefined,
+    };
+    localDB.saveInvoice(duplicate);
+    loadData();
   };
 
   const openRectifyModal = (inv: Invoice) => {
@@ -447,6 +465,14 @@ export default function BillingManager() {
                             Emitir
                           </button>
                         )}
+                        {/* PSI-31 — Duplicar como nuevo borrador */}
+                        <button
+                          onClick={() => handleDuplicateInvoice(inv)}
+                          className="p-1 text-slate-400 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded cursor-pointer transition-all"
+                          title="Duplicar como borrador"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
                         {isIssued(inv) && !isRectified(inv) && (
                           <button
                             onClick={() => openRectifyModal(inv)}
