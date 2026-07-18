@@ -46,7 +46,7 @@ import ClinicalNotesList from "./patient-details/ClinicalNotesList";
 import PatientAuditLog from "./patient-details/PatientAuditLog";
 import PsychometricChart from "./patient-details/PsychometricChart";
 import SendScaleLinkModal from "./patient-details/SendScaleLinkModal";
-import { DecisionFlowAssistant, MotivoConsultaTriage } from "../features/evaluaciones";
+import { DecisionFlowAssistant, MotivoConsultaTriage, EvaluationHub } from "../features/evaluaciones";
 import { createAssessmentLink } from "../lib/assessmentApi";
 
 interface PatientDetailsPageProps {
@@ -70,8 +70,8 @@ export default function PatientDetailsPage({
   const [decryptingIds, setDecryptingIds] = useState<Record<string, boolean>>({});
   const [decryptedAddenda, setDecryptedAddenda] = useState<Record<string, string>>({});
 
-  // Tab views within patient: "ficha", "genograma" or "documentos"
-  const [activeSubTab, setActiveSubTab] = useState<"ficha" | "genograma" | "documentos">("ficha");
+  // Tab views within patient: "ficha", "evaluacion", "genograma" or "documentos"
+  const [activeSubTab, setActiveSubTab] = useState<"ficha" | "evaluacion" | "genograma" | "documentos">("ficha");
 
   // Document states
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -1170,6 +1170,17 @@ export default function PatientDetailsPage({
           <span>Ficha Clínica</span>
         </button>
         <button
+          onClick={() => setActiveSubTab("evaluacion")}
+          className={`px-4 py-2 text-xs font-bold border-b-2 -mb-[1px] transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeSubTab === "evaluacion"
+              ? "border-teal-600 text-teal-600 dark:border-teal-400 dark:text-teal-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+          }`}
+        >
+          <Activity className="h-3.5 w-3.5" />
+          <span>Evaluación</span>
+        </button>
+        <button
           onClick={() => setActiveSubTab("genograma")}
           className={`px-4 py-2 text-xs font-bold border-b-2 -mb-[1px] transition-all cursor-pointer flex items-center gap-1.5 ${
             activeSubTab === "genograma"
@@ -1988,6 +1999,23 @@ export default function PatientDetailsPage({
           </div>
 
         </div>
+      ) : activeSubTab === "evaluacion" ? (
+        /* Subapartado Evaluación: recorrido diagnóstico guiado (entrevista →
+           notas → pruebas → contrastación/diferencial → diagnóstico). */
+        <EvaluationHub
+          patient={patient}
+          notesMeta={notes.map(n => ({ id: n.id, date: n.date, title: n.title }))}
+          onOpenGuidedFlow={(flowId, triage) => {
+            setFlowAssistantInitialFlowId(flowId);
+            setFlowAssistantTriage(triage);
+            setShowDecisionFlowAssistant(true);
+          }}
+          onPatientUpdated={updated => {
+            setPatient(updated);
+            onPatientUpdated();
+          }}
+          onGoToFicha={() => setActiveSubTab("ficha")}
+        />
       ) : activeSubTab === "genograma" ? (
         /* Render Genogram Workspace in place */
         <div className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
@@ -2065,6 +2093,10 @@ export default function PatientDetailsPage({
           onSaveEvaluation={handleSaveEvaluation}
           initialFlowId={flowAssistantInitialFlowId}
           triage={flowAssistantTriage}
+          onPatientUpdated={updated => {
+            setPatient(updated);
+            onPatientUpdated();
+          }}
           onClose={() => {
             setShowDecisionFlowAssistant(false);
             setFlowAssistantInitialFlowId(undefined);

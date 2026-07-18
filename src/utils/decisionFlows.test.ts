@@ -85,12 +85,18 @@ describe("advance / runFlow — determinismo", () => {
 });
 
 describe("runFlow — PHQ-9 = 18 (depresión moderadamente grave)", () => {
-  it("llega a la recomendación correcta de la guía citada, con fuente visible", () => {
-    const result = runFlow(depresionFlow, [{ score: 18 }, { score: 0 }]);
+  // Recorrido completo del flujo ampliado: total → ítem 9 → duración → estresor → GAD-7.
+  const FULL_INPUTS = [{ score: 18 }, { score: 0 }, { score: 1 }, { score: 0 }, { score: 4 }];
 
-    expect(result.path).toHaveLength(2);
+  it("llega a la recomendación correcta de la guía citada, con fuente visible", () => {
+    const result = runFlow(depresionFlow, FULL_INPUTS);
+
+    expect(result.path).toHaveLength(5);
     expect(result.path[0].stepId).toBe("phq9_total");
     expect(result.path[1].stepId).toBe("phq9_item9");
+    expect(result.path[2].stepId).toBe("dep_q_duracion");
+    expect(result.path[3].stepId).toBe("dep_q_estresor");
+    expect(result.path[4].stepId).toBe("gad7_cribado");
     expect(result.terminated).toBe(true);
 
     const severityRecommendation = result.recommendations[0];
@@ -123,6 +129,61 @@ describe("runFlow — ítem 9 del PHQ-9 nunca se deriva del total", () => {
     const withoutRisk = runFlow(depresionFlow, [{ score: 18 }, { score: 0 }]);
     expect(withRisk.recommendations[0]).toEqual(withoutRisk.recommendations[0]);
     expect(withRisk.recommendations[1]).not.toEqual(withoutRisk.recommendations[1]);
+  });
+});
+
+describe("multi-hipótesis y diferencial (flujos ampliados)", () => {
+  it("cada flujo declara varias hipótesis con diferencial de adaptación", () => {
+    for (const flow of [depresionFlow, ansiedadFlow]) {
+      expect(flow.hypotheses!.length, `flow ${flow.id}`).toBeGreaterThanOrEqual(3);
+      expect(flow.hypotheses!.some(h => h.id === "tr_adaptativo"), `flow ${flow.id} sin tr_adaptativo`).toBe(true);
+    }
+  });
+
+  it("todo cie11Code compilado existe en el catálogo de la app", async () => {
+    const { CIE11_DIAGNOSES } = await import("./cie11");
+    for (const flow of DECISION_FLOWS) {
+      for (const h of flow.hypotheses ?? []) {
+        if (h.cie11Code !== undefined) {
+          expect(
+            CIE11_DIAGNOSES.some(d => d.code === h.cie11Code),
+            `${flow.id}/${h.id}: cie11Code ${h.cie11Code} no está en el catálogo`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("duración corta + estresor identificable aportan evidencias del trastorno de adaptación", () => {
+    // PHQ-9=18, ítem9=0, duración<2sem (0), estresor sí (1), GAD-7=12 (cribado cruzado positivo).
+    const result = runFlow(depresionFlow, [{ score: 18 }, { score: 0 }, { score: 0 }, { score: 1 }, { score: 12 }]);
+    expect(result.terminated).toBe(true);
+    const evidences = result.path.flatMap(p => p.branch.evidences ?? []);
+    expect(evidences).toContain("adapt_duracion_corta");
+    expect(evidences).toContain("adapt_estresor");
+    expect(evidences).toContain("ans_comorb_severidad");
+
+    const adaptativo = depresionFlow.hypotheses!.find(h => h.id === "tr_adaptativo")!;
+    const status = criteriaStatus(adaptativo, result.path.map(p => p.branch));
+    expect(status.met).toEqual(expect.arrayContaining(["adapt_estresor", "adapt_duracion_corta"]));
+  });
+
+  it("duración ≥2 semanas sin estresor no aporta evidencias de adaptación (dep_duracion sí)", () => {
+    const result = runFlow(depresionFlow, [{ score: 18 }, { score: 0 }, { score: 1 }, { score: 0 }, { score: 4 }]);
+    const evidences = result.path.flatMap(p => p.branch.evidences ?? []);
+    expect(evidences).toContain("dep_duracion");
+    expect(evidences).not.toContain("adapt_duracion_corta");
+    expect(evidences).not.toContain("adapt_estresor");
+    expect(evidences).not.toContain("ans_comorb_severidad");
+  });
+
+  it("flujo de ansiedad: cribado cruzado PHQ-9 ≥10 aporta la evidencia depresiva comórbida", () => {
+    // GAD-7=12, duración ≥6m (1), sin estresor (0), PHQ-9=14.
+    const result = runFlow(ansiedadFlow, [{ score: 12 }, { score: 1 }, { score: 0 }, { score: 14 }]);
+    expect(result.terminated).toBe(true);
+    const evidences = result.path.flatMap(p => p.branch.evidences ?? []);
+    expect(evidences).toContain("ans_duracion");
+    expect(evidences).toContain("dep_comorb_severidad");
   });
 });
 
@@ -165,9 +226,17 @@ describe("severityToNorm", () => {
   });
 });
 
-describe("hypothesisScore (v1, ADR-15)", () => {
+describe("hypothesisScore (v2, ADR-15)", () => {
   it("expone la versión de la fórmula", () => {
-    expect(HYPOTHESIS_SCORE_VERSION).toBe("v1");
+    expect(HYPOTHESIS_SCORE_VERSION).toBe("v2");
+  });
+
+  it("regresión v1→v2: la fórmula es idéntica — solo cambia la selección del severityNorm", () => {
+    // Valores de referencia calculados con la fórmula v1 (tests originales de PSI-21):
+    // recorridos mono-instrumento deben producir exactamente el mismo score.
+    expect(hypothesisScore(1 / 5, severityToNorm("PHQ-9", 18))).toBe(42); // 0.6*0.2 + 0.4*0.75
+    expect(hypothesisScore(0.5, 0.5)).toBe(50);
+    expect(hypothesisScore(1, 0)).toBe(60);
   });
 
   it("sin severidad: score = round(100 * fracCrit)", () => {

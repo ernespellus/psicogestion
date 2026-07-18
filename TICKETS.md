@@ -815,6 +815,36 @@ de un cuerpo sensible; casillas del checklist marcadas.
 
 ---
 
+# Bloque: Proceso diagnóstico unificado (PSI-57, añadido 2026-07-18)
+
+## ✅ PSI-57 — Subapartado "Evaluación" en la ficha: recorrido diagnóstico guiado · Esfuerzo: L · HECHO (2026-07-18)
+**Petición directa del usuario (implementación directa, sin fábrica). Compone PSI-21/PSI-48
+y añade lo que faltaba para un proceso diagnóstico completo con máxima fiabilidad.**
+- Nueva sub-pestaña **"Evaluación"** en `PatientDetailsPage` con `EvaluationHub`
+  (`src/features/evaluaciones/`): timeline del proceso (entrevista → notas → pruebas →
+  diferencial → diagnóstico) + las 5 secciones.
+- **Entrevista inicial estructurada** (anamnesis): plantilla compilada desde
+  `knowledge/07-entrevista-inicial.md` (13 ítems, cribado de riesgo obligatorio con
+  aviso determinista `alertOnYes`), respuestas en `patients.initial_interview` (jsonb,
+  migración idempotente). Evidencia: measurement-based care (Fortney 2017,
+  doi:10.1176/appi.ps.201500439).
+- **Diferencial real**: flujos depresión/ansiedad ampliados a multi-hipótesis
+  (tr_adaptativo 6B43 + comorbilidad cruzada GAD-7↔PHQ-9); hipótesis con `instrument`
+  y `cie11Code` (validados en compilación, ADR-10). **Score v2** (ADR-18): fórmula
+  intacta, severidad del instrumento declarado por cada hipótesis.
+- **Panel de hipótesis a nivel paciente**: `aggregateHypotheses()` pura (nunca
+  recalcula scores; muestra `scoreVersion`/`knowledgeVersion` e historial).
+- **Cierre conectado**: gate reflexivo (PSI-21d) → `DiagnosisProposalModal` propone el
+  CIE-11 de la hipótesis líder con pruebas administradas preseleccionadas; el clínico
+  siempre confirma; auditado (`diagnostico_registrado_desde_evaluacion`).
+
+**Aceptación (verificada):** 283 tests verdes (regresión v1→v2, agregación, sugerencia,
+derivación del proceso, mappers round-trip); `compile:knowledge` falla ante source
+inexistente (prueba negativa); lint y build limpios. Pendiente: recorrido manual E2E
+en navegador.
+
+---
+
 ## Sugerencia de orden de implementación (nuevos bloques)
 1. **PSI-29** (briefing, barato y de valor inmediato) → 2. **PSI-24** (UI base + Ctrl+K)
    → 3. **PSI-21** (flujos deterministas + banderas rojas + tracker de criterios, score

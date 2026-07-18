@@ -23,10 +23,12 @@ import { evidencesForConfirmedSymptoms } from "../../utils/triage";
 import { getInstrumentSeries } from "../../utils/evaluations";
 import { toISODateLocal } from "../../utils/billing";
 import { localDB } from "../../utils/localDB";
+import { suggestDiagnosis } from "../../utils/evaluationProcess";
 import { useDecisionFlow } from "./useDecisionFlow";
 import RedFlagBanner from "./RedFlagBanner";
 import HypothesisPanel from "./HypothesisPanel";
 import DiagnosisCloseGate, { shouldRequireDiagnosisGate, HIGH_SCORE_THRESHOLD } from "./DiagnosisCloseGate";
+import DiagnosisProposalModal from "./DiagnosisProposalModal";
 
 interface DecisionFlowAssistantProps {
   patient: Patient;
@@ -36,6 +38,16 @@ interface DecisionFlowAssistantProps {
   initialFlowId?: string;
   /** Triaje de motivo de consulta que originó `initialFlowId` (PSI-48, ADR-16). */
   triage?: TriageResult;
+  /** Notifica el paciente actualizado si se registra un diagnóstico al cerrar. */
+  onPatientUpdated?: (patient: Patient) => void;
+}
+
+/** Estado tras guardar la evaluación: oferta OPCIONAL de registrar diagnóstico
+ *  desde la hipótesis líder — nunca automático (ADR-18). */
+interface PostSaveState {
+  flowId: string;
+  steps: FlowRunStep[];
+  leader: { id: string; label: string; score: number };
 }
 
 function formatDDMM(isoDate: string): string {
@@ -50,10 +62,13 @@ export default function DecisionFlowAssistant({
   onClose,
   initialFlowId,
   triage,
+  onPatientUpdated,
 }: DecisionFlowAssistantProps) {
   const [flowId, setFlowId] = useState<string | undefined>(initialFlowId);
   const [inputValue, setInputValue] = useState("");
   const [showGate, setShowGate] = useState(false);
+  const [postSave, setPostSave] = useState<PostSaveState | null>(null);
+  const [showProposal, setShowProposal] = useState(false);
 
   // Paso sintético de triaje (PSI-48c): evidencias de los síntomas confirmados que
   // pertenecen a los criterios del flujo elegido. `stepId: "__triage__"` no colisiona
@@ -117,6 +132,14 @@ export default function DecisionFlowAssistant({
       flowRun,
       observations: recommendations.map(r => r.text).join(" "),
     });
+
+    // Paso opcional: ofrecer registrar el diagnóstico CIE-11 desde la hipótesis
+    // líder. Solo una oferta — el clínico decide; "Ahora no" cierra sin más.
+    const leader = [...hypotheses].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))[0];
+    if (flow && flowRun && leader) {
+      setPostSave({ flowId: flow.id, steps: flowRun.steps, leader: { id: leader.id, label: leader.label, score: leader.score } });
+      return;
+    }
     onClose();
   };
 
@@ -221,8 +244,34 @@ export default function DecisionFlowAssistant({
           </div>
         )}
 
+        {/* Oferta opcional tras guardar: registrar diagnóstico CIE-11 (ADR-18) */}
+        {postSave && (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-snug">
+              Evaluación guardada. La hipótesis líder es <strong>{postSave.leader.label}</strong> ({postSave.leader.score}%).
+              ¿Quieres registrar ahora el diagnóstico CIE-11 en la ficha? El código propuesto se puede revisar o cambiar.
+            </p>
+            <div className="flex justify-end gap-2 pt-2.5 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1.5 border border-slate-200 dark:border-slate-850 rounded text-xs text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-950 cursor-pointer"
+              >
+                Ahora no
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowProposal(true)}
+                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs font-semibold cursor-pointer"
+              >
+                Registrar diagnóstico…
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Resumen final */}
-        {flow && terminated && (
+        {flow && terminated && !postSave && (
           <div className="space-y-3">
             <RedFlagBanner flags={redFlags} />
 
@@ -260,6 +309,26 @@ export default function DecisionFlowAssistant({
           onCancel={() => setShowGate(false)}
         />
       )}
+
+      {showProposal && postSave && (() => {
+        const suggestion = suggestDiagnosis(postSave.flowId, postSave.leader.id, postSave.steps);
+        return (
+          <DiagnosisProposalModal
+            patient={patient}
+            prefill={{
+              code: suggestion.code,
+              hypothesisLabel: postSave.leader.label,
+              score: postSave.leader.score,
+              testsAdministered: suggestion.testsAdministered,
+            }}
+            onSaved={updated => onPatientUpdated?.(updated)}
+            onClose={() => {
+              setShowProposal(false);
+              onClose();
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

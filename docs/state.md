@@ -11,6 +11,18 @@
 
 ## Últimos cambios
 
+- 2026-07-18 — **PSI-57** (subapartado "Evaluación" en la ficha: recorrido diagnóstico
+  guiado) HECHO (implementación directa, sin fábrica). Entregado: (a) entrevista inicial
+  estructurada compilada desde `knowledge/07-entrevista-inicial.md` → columna
+  `patients.initial_interview` jsonb + `Patient.initialInterview`; (b) sub-pestaña
+  "Evaluación" (`EvaluationHub` + `ProcessTimeline` + `InitialInterviewForm` en
+  `src/features/evaluaciones/`); (c) flujos depresión/ansiedad multi-hipótesis con
+  diferencial (tr_adaptativo 6B43, cribado cruzado GAD-7↔PHQ-9), hipótesis con
+  `instrument`/`cie11Code` validados en compilación; (d) **score v2** (ADR-18, fórmula
+  intacta, severidad por instrumento declarado); (e) `aggregateHypotheses()` +
+  `PatientHypothesesPanel` (persistente a nivel paciente, derivado, nunca recalcula);
+  (f) cierre → `DiagnosisProposalModal` (CIE-11 propuesto desde hipótesis líder, gate
+  reflexivo reutilizado, auditado). 283 tests verdes; 6B43 añadido al catálogo CIE-11.
 - 2026-07-17 — **PSI-26** (escalas autoadministrables PHQ-9/GAD-7 en portal: ítems + corrección automática + notificación riesgo) HECHO. Completo: 26a (catálogo + assess) + 26b (modelo sync) + 26c (endpoints) + 26d (PortalApp router) + 26e (UI profesional). 264/264 tests verdes. Hallazgos MEDIA corregidos. Pendiente E2E manual con Supabase.
 - 2026-07-14 — **PSI-25** (portal mínimo: confirmar/cancelar cita por token) HECHO.
   Completo: 25a (tabla `portal_tokens`, mappers, sync) + 25b (lógica pura, endpoints,

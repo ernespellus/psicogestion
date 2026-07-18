@@ -118,6 +118,13 @@ export const CIE11_DIAGNOSES: CIE11Diagnosis[] = [
     description: "Surge tras traumas prolongados y repetitivos. Incluye los síntomas del TEPT sumados a graves alteraciones en la regulación del afecto, autoconcepto negativo y dificultades en las relaciones."
   },
   {
+    code: "6B43",
+    name: "Trastorno de adaptación",
+    synonyms: ["adaptativo", "reacción a estrés", "estresor identificable", "crisis vital", "problemas de adaptación"],
+    chapter: "Trastornos específicamente asociados con el estrés",
+    description: "Reacción desadaptativa a un estresor psicosocial identificable (habitualmente en el último mes y dentro de los 6 meses del estresor), con preocupación por él o sus consecuencias y deterioro funcional; los síntomas suelen remitir al resolverse el estresor o al desarrollarse nuevas estrategias de afrontamiento."
+  },
+  {
     code: "6B60",
     name: "Trastorno de duelo prolongado",
     synonyms: ["duelo patológico", "pérdida", "luto crónico", "fallecimiento"],

@@ -41,6 +41,7 @@ export const patientToRow = (p: Patient) => ({
   legal_guardian: p.legalGuardian || null,
   risk_flags: p.riskFlags || [],
   treatment_objectives: p.treatmentObjectives || [],
+  initial_interview: p.initialInterview || null,
 });
 
 export const rowToPatient = (r: any): Patient => ({
@@ -68,6 +69,7 @@ export const rowToPatient = (r: any): Patient => ({
   legalGuardian: r.legal_guardian ?? undefined,
   riskFlags: r.risk_flags ?? [],
   treatmentObjectives: r.treatment_objectives ?? [],
+  initialInterview: r.initial_interview ?? undefined,
 });
 
 // --- Session notes ----------------------------------------------------------

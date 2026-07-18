@@ -224,6 +224,34 @@ Formato: **Contexto → Decisión → Alternativas descartadas → Consecuencias
 
 ---
 
+## ADR-18 · Score de hipótesis v2 (severidad por instrumento declarado) y `cie11Code` como datos (2026-07)
+
+- **Contexto:** el subapartado "Evaluación" de la ficha exige diagnóstico diferencial
+  real: los flujos pasan de 1 a varias hipótesis y ganan cribado cruzado (GAD-7 dentro
+  del flujo de depresión y viceversa). El score v1 tomaba la severidad del **primer**
+  instrumento respondido del recorrido — con dos instrumentos, la hipótesis ansiosa
+  puntuaría con severidad del PHQ-9. Además, cerrar la evaluación debía poder proponer
+  un diagnóstico CIE-11 sin que el código saliera "de la nada".
+- **Decisión:** (1) `HYPOTHESIS_SCORE_VERSION = "v2"`: la **fórmula es idéntica a v1**
+  (`round(100·(0.6·fracCrit + 0.4·severityNorm))`); cambia solo la selección del
+  `severityNorm` — cada hipótesis con `instrument` declarado en su yaml usa la
+  severidad de SU instrumento; sin declarar, comportamiento v1 (primer instrumento).
+  Los `FlowRun` guardados conservan su `scoreVersion` y **nunca se recalculan**.
+  (2) Las hipótesis pueden declarar `cie11Code` en `knowledge/flows/*.flow.md`,
+  **validado en compilación** contra el catálogo `src/utils/cie11.ts` (ADR-10: el
+  build falla si el código no existe). El clínico siempre confirma o cambia el código
+  propuesto — el registro nunca es automático.
+- **Descartado:** recalcular scores antiguos al agregar hipótesis por paciente (rompe
+  la reproducibilidad ADR-15); mapear hipótesis→CIE-11 en código TS (violaría la regla
+  de que el contenido clínico vive en `knowledge/` con fuente); dejar v1 y promediar
+  severidades (mezcla constructos de instrumentos distintos).
+- **Consecuencias:** test de regresión v1→v2 en `decisionFlows.test.ts` (recorridos
+  mono-instrumento → mismo score). El panel agregado del paciente muestra la
+  `scoreVersion` de cada recorrido. Añadido 6B43 (trastorno de adaptación) al catálogo
+  CIE-11 curado para soportar el diferencial.
+
+---
+
 ## Decisiones PENDIENTES del usuario (no implementar el ticket sin resolverlas)
 
 - **PSI-41 · Modalidad Verifactu:** (a) sistema que cumple requisitos sin envío a AEAT,

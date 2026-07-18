@@ -65,6 +65,34 @@ export interface TriageResult {
   knowledgeVersion: string;
 }
 
+/** Respuesta a un ítem de la entrevista inicial estructurada (anamnesis). */
+export interface InterviewAnswer {
+  /** Id del ítem en la plantilla compilada (src/generated/interviewTemplate.ts). */
+  itemId: string;
+  /** Texto libre, o 0/1 en ítems yesno_notes/number. */
+  value?: string | number;
+  /** Notas adicionales del ítem (usado en yesno_notes). */
+  notes?: string;
+  /** "omitted" = omitido conscientemente por decisión clínica (≠ sin responder). */
+  status: "answered" | "omitted";
+  answeredDate: string; // ISO
+}
+
+/**
+ * Entrevista inicial estructurada del paciente (anamnesis), guiada por la
+ * plantilla compilada desde knowledge/07-entrevista-inicial.md. Las respuestas
+ * son datos clínicos: jamás en logs ni audit_logs.
+ */
+export interface InitialInterview {
+  templateId: string;
+  /** Versión de knowledge/ con la que se guardó (src/generated/knowledgeVersion.ts). */
+  knowledgeVersion: string;
+  startedDate: string; // ISO
+  /** Fijada al marcar la entrevista como completada (requiere required respondidos u omitidos). */
+  completedDate?: string;
+  answers: InterviewAnswer[];
+}
+
 export interface PastEvaluation {
   id: string;
   patientId: string;
@@ -187,6 +215,8 @@ export interface Patient {
   riskFlags?: string[];
   // Plan de tratamiento: objetivos con seguimiento de estado.
   treatmentObjectives?: TreatmentObjective[];
+  // Entrevista inicial estructurada (anamnesis) del subapartado Evaluación.
+  initialInterview?: InitialInterview;
 }
 
 // Adenda a una nota clínica ya guardada: las notas no se editan (integridad de

@@ -36,6 +36,39 @@ describe("mappers patients", () => {
     expect(back.customFields.motivo).toBe("ansiedad");
   });
 
+  it("roundtrip de initialInterview (anamnesis estructurada)", () => {
+    const p: Patient = {
+      id: "p3",
+      name: "Iris",
+      email: "",
+      phone: "",
+      dateOfBirth: "",
+      gender: "",
+      createdAt: "2026-07-01T00:00:00.000Z",
+      status: "active",
+      customFields: {},
+      initialInterview: {
+        templateId: "anamnesis_adulto",
+        knowledgeVersion: "2026-07-18-abc123def456",
+        startedDate: "2026-07-18T10:00:00.000Z",
+        answers: [
+          { itemId: "demanda_paciente", value: "ansiedad laboral", status: "answered", answeredDate: "2026-07-18T10:05:00.000Z" },
+          { itemId: "riesgo_ideacion", value: 0, notes: "niega ideación", status: "answered", answeredDate: "2026-07-18T10:10:00.000Z" },
+        ],
+      },
+    };
+    const row = patientToRow(p);
+    expect(row.initial_interview).toEqual(p.initialInterview);
+    const back = rowToPatient({ ...row, created_at: p.createdAt });
+    expect(back.initialInterview?.templateId).toBe("anamnesis_adulto");
+    expect(back.initialInterview?.answers).toHaveLength(2);
+    expect(back.initialInterview?.answers[1].value).toBe(0);
+
+    const sinEntrevista = rowToPatient({ id: "p4", name: "Y", status: "active" });
+    expect(sinEntrevista.initialInterview).toBeUndefined();
+    expect(patientToRow(sinEntrevista).initial_interview).toBeNull();
+  });
+
   it("aplica valores por defecto seguros para consentimiento ausente", () => {
     const back = rowToPatient({ id: "p2", name: "X", status: "active" });
     expect(back.aiProcessingConsent).toBe(false);

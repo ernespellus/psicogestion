@@ -55,6 +55,12 @@ export interface Criterion {
 export interface Hypothesis {
   id: string;
   label: string;
+  /** Instrumento cuya severidad alimenta el score de ESTA hipótesis (score v2).
+   *  Sin declarar: comportamiento v1 (primer instrumento respondido del recorrido). */
+  instrument?: string;
+  /** Código CIE-11 sugerido al cerrar diagnóstico (validado en compilación contra
+   *  src/utils/cie11.ts). El clínico siempre confirma o cambia — nunca automático. */
+  cie11Code?: string;
   criteria: string[];
 }
 
@@ -187,8 +193,15 @@ export function criteriaStatus(
 // Score determinista de hipótesis (ADR-15) — contrato versionado
 // ---------------------------------------------------------------------------
 
-/** Versión de la fórmula de `hypothesisScore`. Cambiarla exige test de regresión. */
-export const HYPOTHESIS_SCORE_VERSION = "v1";
+/**
+ * Versión de la fórmula de `hypothesisScore`. Cambiarla exige test de regresión.
+ * v2 (ADR nuevo, subapartado Evaluación): la FÓRMULA es idéntica a v1; cambia la
+ * selección del `severityNorm` — cada hipótesis con `instrument` declarado usa la
+ * severidad de SU instrumento (antes: primer instrumento respondido del recorrido).
+ * Recorridos mono-instrumento producen exactamente el mismo score que v1 (test de
+ * regresión en decisionFlows.test.ts).
+ */
+export const HYPOTHESIS_SCORE_VERSION = "v2";
 
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
@@ -220,4 +233,97 @@ export function hypothesisScore(fracCrit: number, severityNorm?: number): number
     ? 100 * frac
     : 100 * (0.6 * frac + 0.4 * clamp01(severityNorm));
   return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
+// ---------------------------------------------------------------------------
+// Agregación de hipótesis a nivel paciente (subapartado Evaluación)
+// ---------------------------------------------------------------------------
+
+/**
+ * Hipótesis agregada desde los `FlowRun` guardados de un paciente. Los scores NUNCA
+ * se recalculan aquí: cada FlowRun los guardó con su `scoreVersion`/`knowledgeVersion`
+ * (ADR-15) y mezclar versiones rompería la reproducibilidad — solo se agrupa y ordena.
+ */
+export interface AggregatedHypothesis {
+  id: string;
+  label: string;
+  latestScore: number;
+  /** Fecha de la evaluación más reciente que ejecutó esta hipótesis. */
+  latestDate: string;
+  latestEvaluationId: string;
+  flowId: string;
+  flowTitle: string;
+  scoreVersion: string;
+  knowledgeVersion: string;
+  metCriteria: string[];
+  missingCriteria: string[];
+  /** Serie histórica ordenada ascendente por fecha (desempate por id de evaluación). */
+  history: { date: string; score: number; evaluationId: string }[];
+}
+
+/** Forma mínima de PastEvaluation que necesita la agregación (evita importar src/types). */
+interface EvaluationLike {
+  id: string;
+  date: string;
+  status: string;
+  flowRun?: {
+    flowId: string;
+    flowTitle: string;
+    knowledgeVersion: string;
+    scoreVersion: string;
+    hypotheses?: { id: string; label: string; score: number; metCriteria: string[]; missingCriteria: string[] }[];
+  };
+}
+
+/**
+ * Agrupa las hipótesis de todos los recorridos guardados ("pasado" + con flowRun) por
+ * id de hipótesis. Determinista: "última" = mayor fecha con desempate estable por id de
+ * evaluación; salida ordenada por `latestScore` desc con desempate por id de hipótesis.
+ */
+export function aggregateHypotheses(pastEvaluations: EvaluationLike[]): AggregatedHypothesis[] {
+  const runs = pastEvaluations
+    .filter(e => e.status === "pasado" && e.flowRun?.hypotheses && e.flowRun.hypotheses.length > 0)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+
+  const byId = new Map<string, AggregatedHypothesis>();
+  for (const evaluation of runs) {
+    const run = evaluation.flowRun!;
+    for (const hyp of run.hypotheses!) {
+      const entry = byId.get(hyp.id);
+      const point = { date: evaluation.date, score: hyp.score, evaluationId: evaluation.id };
+      if (!entry) {
+        byId.set(hyp.id, {
+          id: hyp.id,
+          label: hyp.label,
+          latestScore: hyp.score,
+          latestDate: evaluation.date,
+          latestEvaluationId: evaluation.id,
+          flowId: run.flowId,
+          flowTitle: run.flowTitle,
+          scoreVersion: run.scoreVersion,
+          knowledgeVersion: run.knowledgeVersion,
+          metCriteria: hyp.metCriteria,
+          missingCriteria: hyp.missingCriteria,
+          history: [point],
+        });
+      } else {
+        // `runs` viene ordenado asc: cada aparición posterior es la más reciente.
+        entry.label = hyp.label;
+        entry.latestScore = hyp.score;
+        entry.latestDate = evaluation.date;
+        entry.latestEvaluationId = evaluation.id;
+        entry.flowId = run.flowId;
+        entry.flowTitle = run.flowTitle;
+        entry.scoreVersion = run.scoreVersion;
+        entry.knowledgeVersion = run.knowledgeVersion;
+        entry.metCriteria = hyp.metCriteria;
+        entry.missingCriteria = hyp.missingCriteria;
+        entry.history.push(point);
+      }
+    }
+  }
+
+  return [...byId.values()].sort(
+    (a, b) => b.latestScore - a.latestScore || a.id.localeCompare(b.id),
+  );
 }

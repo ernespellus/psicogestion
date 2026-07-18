@@ -21,6 +21,8 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { INSTRUMENTS } from "../src/utils/instruments";
+import { CIE11_DIAGNOSES } from "../src/utils/cie11";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -28,6 +30,7 @@ const KNOWLEDGE_DIR = path.join(ROOT, "knowledge");
 const FLOWS_DIR = path.join(KNOWLEDGE_DIR, "flows");
 const RED_FLAGS_FILE = path.join(KNOWLEDGE_DIR, "red-flags.md");
 const TRIAGE_SYMPTOMS_FILE = path.join(KNOWLEDGE_DIR, "06-triaje-sintomas.md");
+const INTERVIEW_TEMPLATE_FILE = path.join(KNOWLEDGE_DIR, "07-entrevista-inicial.md");
 const OUT_DIR = path.join(ROOT, "src", "generated");
 
 class CompileError extends Error {}
@@ -127,6 +130,10 @@ interface RawCriterion {
 interface RawHypothesis {
   id: string;
   label: string;
+  /** Instrumento cuya severidad alimenta el score de ESTA hipótesis (score v2). */
+  instrument?: string;
+  /** Código CIE-11 sugerido al cerrar diagnóstico; validado contra el catálogo de la app. */
+  cie11Code?: string;
   criteria: string[];
 }
 
@@ -161,6 +168,33 @@ interface RawTriageSymptom {
   flows: string[];
   evidences?: string[];
   source: string;
+}
+
+// ---------------------------------------------------------------------------
+// Plantilla de entrevista inicial estructurada (anamnesis)
+// ---------------------------------------------------------------------------
+
+const INTERVIEW_ITEM_TYPES = ["text", "yesno_notes", "number"] as const;
+
+interface RawInterviewItem {
+  id: string;
+  label: string;
+  type: (typeof INTERVIEW_ITEM_TYPES)[number];
+  required?: boolean;
+  alertOnYes?: boolean;
+  source: string;
+}
+
+interface RawInterviewSection {
+  id: string;
+  title: string;
+  source: string;
+  items: RawInterviewItem[];
+}
+
+interface RawInterviewTemplate {
+  templateId: string;
+  sections: RawInterviewSection[];
 }
 
 // ---------------------------------------------------------------------------
@@ -241,6 +275,12 @@ function compileFlows(): RawFlow[] {
         if (!criterionIds.has(critId)) {
           fail(`${ctx}: la hipótesis "${hyp.id}" referencia el criterio inexistente "${critId}".`);
         }
+      }
+      if (hyp.instrument !== undefined && !INSTRUMENTS[hyp.instrument]) {
+        fail(`${ctx}: la hipótesis "${hyp.id}" declara el instrumento desconocido "${hyp.instrument}" (debe existir en src/utils/instruments.ts).`);
+      }
+      if (hyp.cie11Code !== undefined && !CIE11_DIAGNOSES.some(d => d.code === hyp.cie11Code)) {
+        fail(`${ctx}: la hipótesis "${hyp.id}" declara el código CIE-11 "${hyp.cie11Code}", que no existe en el catálogo de la app (src/utils/cie11.ts) — ADR-10, nada se referencia si no existe.`);
       }
     }
 
@@ -361,6 +401,61 @@ function compileTriageSymptoms(flows: RawFlow[]): RawTriageSymptom[] {
 }
 
 // ---------------------------------------------------------------------------
+// Compilación de la plantilla de entrevista inicial (anamnesis estructurada)
+// ---------------------------------------------------------------------------
+
+function compileInterviewTemplate(): RawInterviewTemplate {
+  if (!existsSync(INTERVIEW_TEMPLATE_FILE)) fail(`No existe ${relPath(INTERVIEW_TEMPLATE_FILE)}.`);
+  const ctx = relPath(INTERVIEW_TEMPLATE_FILE);
+  const { frontmatter, body } = parseFrontmatterAndYamlBlock(INTERVIEW_TEMPLATE_FILE);
+
+  if (typeof frontmatter.source !== "string" || frontmatter.source.trim() === "") {
+    fail(`${ctx}: frontmatter.source ausente.`);
+  }
+  validateSourceRefs(frontmatter.source, `${ctx} (frontmatter.source)`);
+
+  const data = body as { templateId?: unknown; sections?: unknown };
+  if (typeof data?.templateId !== "string" || data.templateId.trim() === "") {
+    fail(`${ctx}: falta "templateId" en el bloque yaml.`);
+  }
+  if (!Array.isArray(data.sections) || data.sections.length === 0) {
+    fail(`${ctx}: falta "sections" (lista no vacía) en el bloque yaml.`);
+  }
+
+  const sections = data.sections as RawInterviewSection[];
+  const seenSectionIds = new Set<string>();
+  const seenItemIds = new Set<string>();
+
+  for (const [i, section] of sections.entries()) {
+    const sectionCtx = `${ctx} (section #${i})`;
+    if (!section.id || section.id.trim() === "") fail(`${sectionCtx}: falta "id".`);
+    if (seenSectionIds.has(section.id)) fail(`${sectionCtx}: id de sección duplicado "${section.id}".`);
+    seenSectionIds.add(section.id);
+    if (!section.title || section.title.trim() === "") fail(`${sectionCtx} "${section.id}": falta "title".`);
+    validateSourceRefs(section.source, `${sectionCtx} "${section.id}"`);
+    if (!Array.isArray(section.items) || section.items.length === 0) {
+      fail(`${sectionCtx} "${section.id}": "items" debe ser una lista no vacía.`);
+    }
+    for (const [j, item] of section.items.entries()) {
+      const itemCtx = `${sectionCtx} "${section.id}" (item #${j})`;
+      if (!item.id || item.id.trim() === "") fail(`${itemCtx}: falta "id".`);
+      if (seenItemIds.has(item.id)) fail(`${itemCtx}: id de ítem duplicado "${item.id}".`);
+      seenItemIds.add(item.id);
+      if (!item.label || item.label.trim() === "") fail(`${itemCtx} "${item.id}": falta "label".`);
+      if (!INTERVIEW_ITEM_TYPES.includes(item.type)) {
+        fail(`${itemCtx} "${item.id}": type inválido "${item.type}" (debe ser ${INTERVIEW_ITEM_TYPES.join("|")}).`);
+      }
+      if (item.alertOnYes && item.type !== "yesno_notes") {
+        fail(`${itemCtx} "${item.id}": "alertOnYes" solo es válido en ítems de tipo "yesno_notes".`);
+      }
+      validateSourceRefs(item.source, `${itemCtx} "${item.id}"`);
+    }
+  }
+
+  return { templateId: data.templateId, sections };
+}
+
+// ---------------------------------------------------------------------------
 // Hash de versión: sha256 sobre el contenido de todos los archivos de knowledge/,
 // ordenados por ruta — determinista, cambia solo si cambia el contenido fuente.
 // ---------------------------------------------------------------------------
@@ -440,6 +535,8 @@ export interface GeneratedCriterion {
 export interface GeneratedHypothesis {
   id: string;
   label: string;
+  instrument?: string;
+  cie11Code?: string;
   criteria: string[];
 }
 
@@ -494,6 +591,33 @@ export const TRIAGE_SYMPTOMS: GeneratedTriageSymptom[] = ${JSON.stringify(sympto
 `;
 }
 
+function emitInterviewTemplate(template: RawInterviewTemplate): string {
+  return `${GENERATED_HEADER}
+export interface GeneratedInterviewItem {
+  id: string;
+  label: string;
+  type: "text" | "yesno_notes" | "number";
+  required?: boolean;
+  alertOnYes?: boolean;
+  source: string;
+}
+
+export interface GeneratedInterviewSection {
+  id: string;
+  title: string;
+  source: string;
+  items: GeneratedInterviewItem[];
+}
+
+export interface GeneratedInterviewTemplate {
+  templateId: string;
+  sections: GeneratedInterviewSection[];
+}
+
+export const INTERVIEW_TEMPLATE: GeneratedInterviewTemplate = ${JSON.stringify(template, null, 2)};
+`;
+}
+
 function emitKnowledgeVersion(hash: string): string {
   const version = `${new Date().toISOString().slice(0, 10)}-${hash.slice(0, 12)}`;
   return `${GENERATED_HEADER}
@@ -514,6 +638,7 @@ function main(): void {
     const flows = compileFlows();
     const redFlags = compileRedFlags();
     const triageSymptoms = compileTriageSymptoms(flows);
+    const interviewTemplate = compileInterviewTemplate();
     const hash = computeKnowledgeHash();
 
     if (!existsSync(OUT_DIR)) mkdirSync(OUT_DIR, { recursive: true });
@@ -521,9 +646,11 @@ function main(): void {
     writeFileSync(path.join(OUT_DIR, "decisionFlows.ts"), emitDecisionFlows(flows), "utf-8");
     writeFileSync(path.join(OUT_DIR, "redFlags.ts"), emitRedFlags(redFlags), "utf-8");
     writeFileSync(path.join(OUT_DIR, "triageSymptoms.ts"), emitTriageSymptoms(triageSymptoms), "utf-8");
+    writeFileSync(path.join(OUT_DIR, "interviewTemplate.ts"), emitInterviewTemplate(interviewTemplate), "utf-8");
     writeFileSync(path.join(OUT_DIR, "knowledgeVersion.ts"), emitKnowledgeVersion(hash), "utf-8");
 
-    console.log(`compile-knowledge: OK — ${flows.length} flujo(s), ${redFlags.length} regla(s) de bandera roja, ${triageSymptoms.length} síntoma(s) de triaje, hash ${hash.slice(0, 12)}.`);
+    const interviewItems = interviewTemplate.sections.reduce((n, s) => n + s.items.length, 0);
+    console.log(`compile-knowledge: OK — ${flows.length} flujo(s), ${redFlags.length} regla(s) de bandera roja, ${triageSymptoms.length} síntoma(s) de triaje, ${interviewItems} ítem(s) de entrevista, hash ${hash.slice(0, 12)}.`);
   } catch (err) {
     if (err instanceof CompileError) {
       console.error(`compile-knowledge: ERROR — ${err.message}`);

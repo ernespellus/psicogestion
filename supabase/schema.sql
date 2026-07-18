@@ -137,6 +137,8 @@ create table if not exists patients (
   risk_flags                 jsonb not null default '[]'::jsonb,
   -- Plan de tratamiento: objetivos con estado (pendiente/en_curso/logrado).
   treatment_objectives       jsonb not null default '[]'::jsonb,
+  -- Entrevista inicial estructurada (anamnesis) del subapartado Evaluación.
+  initial_interview          jsonb,
   created_at                timestamptz not null default now(),
   updated_at                timestamptz not null default now()
 );
@@ -154,6 +156,7 @@ alter table patients add column if not exists emergency_contact          jsonb;
 alter table patients add column if not exists legal_guardian             jsonb;
 alter table patients add column if not exists risk_flags                 jsonb not null default '[]'::jsonb;
 alter table patients add column if not exists treatment_objectives       jsonb not null default '[]'::jsonb;
+alter table patients add column if not exists initial_interview          jsonb;
 
 -- =============================================================================
 -- NOTAS CLÍNICAS (SOAP / texto libre) — categoría especial

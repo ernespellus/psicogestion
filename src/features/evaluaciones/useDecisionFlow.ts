@@ -163,20 +163,25 @@ export function useDecisionFlow(flowId: string | undefined, options?: UseDecisio
     return recs;
   }, [steps, flow]);
 
-  // Score determinista por hipótesis (ADR-15): fracción de criterios cumplidos +
-  // severidad normalizada del primer paso con `instrument` respondido (v1: un solo
-  // instrumento por flujo; documentado como simplificación de esta entrega).
+  // Score determinista por hipótesis (ADR-15, score v2): fracción de criterios
+  // cumplidos + severidad normalizada del instrumento que la hipótesis declara
+  // (`hypothesis.instrument`). Sin declarar: comportamiento v1 — primer paso con
+  // `instrument` respondido del recorrido.
   const hypotheses = useMemo((): HypothesisState[] => {
     if (!flow?.hypotheses) return [];
-    const instrumentStep = steps.find(s => s.instrument && typeof s.answer === "number");
-    const severityNorm = instrumentStep
-      ? severityToNorm(instrumentStep.instrument!, instrumentStep.answer as number)
-      : undefined;
+    const instrumentSteps = steps.filter(s => s.instrument && typeof s.answer === "number");
+    const firstInstrumentStep = instrumentSteps[0];
 
     const criteriaLabels = new Map((flow.criteria ?? []).map(c => [c.id, c.label]));
     const labelOf = (id: string): CriterionState => ({ id, label: criteriaLabels.get(id) ?? id });
 
     return flow.hypotheses.map(h => {
+      const severityStep = h.instrument
+        ? instrumentSteps.find(s => s.instrument === h.instrument)
+        : firstInstrumentStep;
+      const severityNorm = severityStep
+        ? severityToNorm(severityStep.instrument!, severityStep.answer as number)
+        : undefined;
       const status = criteriaStatus(h, steps);
       const fracCrit = h.criteria.length > 0 ? status.met.length / h.criteria.length : 0;
       return {
