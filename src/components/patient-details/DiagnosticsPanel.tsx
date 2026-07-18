@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { ShieldCheck, AlertTriangle, Check, Star } from "lucide-react";
+import { ShieldCheck, AlertTriangle, Check, Star, Lightbulb } from "lucide-react";
 import { localDB } from "../../utils/localDB";
 import { toISODateLocal } from "../../utils/billing";
 import { getPassedInstrumentDetails } from "../../utils/evaluations";
 import { Patient, PatientDiagnosis } from "../../types";
+import InterventionsModal from "./InterventionsModal";
 
 interface DiagnosticsPanelProps {
   patient: Patient;
@@ -13,6 +14,8 @@ interface DiagnosticsPanelProps {
 export default function DiagnosticsPanel({ patient, onPatientUpdated }: DiagnosticsPanelProps) {
   const [validatingDiagId, setValidatingDiagId] = useState<string | null>(null);
   const [inlineSelectedTests, setInlineSelectedTests] = useState<string[]>([]);
+  const [interventionsModalOpen, setInterventionsModalOpen] = useState(false);
+  const [interventionsDiagFilter, setInterventionsDiagFilter] = useState<PatientDiagnosis[]>([]);
 
   const getPatientPassedInstrumentDetails = () => {
     if (!patient.pastEvaluations) return [];
@@ -255,7 +258,31 @@ export default function DiagnosticsPanel({ patient, onPatientUpdated }: Diagnost
             );
           })
         )}
+
+        {/* Chip: Ver intervenciones con evidencia — visible cuando hay diagnósticos activos */}
+        {diagnoses.filter(d => d.status === "activo" || !d.status).length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setInterventionsDiagFilter(diagnoses.filter(d => d.status === "activo" || !d.status));
+              setInterventionsModalOpen(true);
+            }}
+            className="w-full mt-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded border-2 border-dashed border-teal-300 dark:border-teal-700 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/30 cursor-pointer transition-colors text-[11px] font-bold"
+          >
+            <Lightbulb className="h-4 w-4" />
+            Ver intervenciones con evidencia empírica
+          </button>
+        )}
       </div>
+
+      {interventionsModalOpen && interventionsDiagFilter.length > 0 && (
+        <InterventionsModal
+          patient={patient}
+          diagnoses={interventionsDiagFilter}
+          onClose={() => setInterventionsModalOpen(false)}
+          onPatientUpdated={onPatientUpdated}
+        />
+      )}
     </div>
   );
 }
