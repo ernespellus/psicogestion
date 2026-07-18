@@ -8,10 +8,37 @@
 // No requiere Supabase: opera directamente sobre `localDB` (localStorage),
 // igual que `localDB.test.ts`.
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { localDB } from "../utils/localDB";
-import { materializeAssessmentResults } from "./sync";
-import { Patient, PortalToken } from "../types";
+import { materializeAssessmentResults, syncNow, isPermanentSyncError, humanizeSyncError } from "./sync";
+import { Patient, PortalToken, Appointment } from "../types";
+
+// Supabase mockeado para los tests de flushOutbox (PSI-56): el upsert de cada
+// tabla devuelve el error configurado en `mockState.errorsByTable`; el resto
+// del ciclo (pull/settings) responde vacío sin fallo.
+const mockState = vi.hoisted(() => ({
+  errorsByTable: {} as Record<string, { code?: string; message?: string } | undefined>,
+}));
+
+vi.mock("./supabaseClient", () => {
+  const selectResult = () => {
+    const q: any = Promise.resolve({ data: [], error: null });
+    q.eq = () => ({ maybeSingle: async () => ({ data: null }) });
+    return q;
+  };
+  return {
+    supabaseEnabled: true,
+    getUserId: async () => "owner-test",
+    supabase: {
+      channel: () => ({ on: () => ({ subscribe: () => {} }) }),
+      from: (table: string) => ({
+        upsert: async () => ({ error: mockState.errorsByTable[table] ?? null }),
+        delete: () => ({ eq: async () => ({ error: null }) }),
+        select: selectResult,
+      }),
+    },
+  };
+});
 
 const makePatient = (id: string, pastEvaluations: Patient["pastEvaluations"] = []): Patient => ({
   id,
@@ -42,6 +69,93 @@ const makeAssessmentToken = (overrides: Partial<PortalToken> = {}): PortalToken 
     submittedAt: "2026-07-15T10:00:00.000Z",
   },
   ...overrides,
+});
+
+const makeAppointment = (id: string): Appointment => ({
+  id,
+  patientId: "p1",
+  patientName: "Nombre Confidencial Del Paciente",
+  date: "2026-07-20",
+  time: "10:00",
+  durationMinutes: 50,
+  status: "scheduled",
+  notificationSent: false,
+  patientNotificationEmail: false,
+  patientNotificationWhatsApp: false,
+});
+
+describe("clasificación de errores de sync (PSI-56)", () => {
+  it("isPermanentSyncError: 23xxx y 42501 permanentes; red/sin code/PGRST transitorios", () => {
+    expect(isPermanentSyncError({ code: "23P01" })).toBe(true);
+    expect(isPermanentSyncError({ code: "23505" })).toBe(true);
+    expect(isPermanentSyncError({ code: "42501" })).toBe(true);
+    expect(isPermanentSyncError({ code: "PGRST116" })).toBe(false);
+    expect(isPermanentSyncError({ message: "fetch failed" })).toBe(false);
+    expect(isPermanentSyncError(undefined)).toBe(false);
+    expect(isPermanentSyncError(new Error("timeout"))).toBe(false);
+  });
+
+  it("humanizeSyncError nunca incluye el mensaje crudo de Postgres", () => {
+    const op = { table: "appointments", op: "upsert" as const, id: "app-1", ts: 0 };
+    const raw = 'conflicting key value violates exclusion constraint "appointments_no_overlap" Detail: Nombre Confidencial';
+    const humanized = humanizeSyncError(op, { code: "23P01", message: raw });
+    expect(humanized.code).toBe("APPOINTMENT_OVERLAP");
+    expect(humanized.message).not.toContain("Confidencial");
+    expect(humanized.message).not.toContain("exclusion");
+    expect(humanizeSyncError({ ...op, table: "patients" }, { code: "23505", message: raw }).code).toBe("CONSTRAINT_VIOLATION");
+    expect(humanizeSyncError(op, { code: "42501", message: raw }).code).toBe("PERMISSION_DENIED");
+  });
+});
+
+describe("flushOutbox — dead-letter de rechazos permanentes (PSI-56)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockState.errorsByTable = {};
+  });
+
+  it("23P01 en appointments → op retirada sin reintentos, SyncError sin PII, cita local conservada", async () => {
+    localDB.saveAppointment(makeAppointment("app-solapada"));
+    mockState.errorsByTable["appointments"] = {
+      code: "23P01",
+      message: 'violates exclusion constraint "appointments_no_overlap", fila de Nombre Confidencial Del Paciente',
+    };
+
+    await syncNow();
+
+    // La op no queda en el outbox (ni con retries): dead-letter inmediato.
+    expect(localDB.getOutbox().filter(o => o.table === "appointments")).toEqual([]);
+    const errors = localDB.getSyncErrors();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ table: "appointments", id: "app-solapada", code: "APPOINTMENT_OVERLAP" });
+    expect(errors[0].message).not.toContain("Confidencial");
+    // La cita local NO se borra: el profesional decide cómo corregirla.
+    expect(localDB.getAppointments().some(a => a.id === "app-solapada")).toBe(true);
+  });
+
+  it("error transitorio (sin code) → la op permanece con retries=1 y sin SyncError", async () => {
+    localDB.saveAppointment(makeAppointment("app-red"));
+    mockState.errorsByTable["appointments"] = { message: "fetch failed" };
+
+    await syncNow();
+
+    const ops = localDB.getOutbox().filter(o => o.table === "appointments");
+    expect(ops).toHaveLength(1);
+    expect(ops[0].retries).toBe(1);
+    expect(localDB.getSyncErrors()).toEqual([]);
+  });
+
+  it("una nueva edición del registro limpia su SyncError (enqueue → clearSyncError)", async () => {
+    localDB.saveAppointment(makeAppointment("app-solapada"));
+    mockState.errorsByTable["appointments"] = { code: "23P01" };
+    await syncNow();
+    expect(localDB.getSyncErrors()).toHaveLength(1);
+
+    // El profesional corrige la cita (p. ej. cambia la hora) → re-encolada.
+    localDB.saveAppointment({ ...makeAppointment("app-solapada"), time: "12:00" });
+
+    expect(localDB.getSyncErrors()).toEqual([]);
+    expect(localDB.getOutbox().some(o => o.table === "appointments" && o.id === "app-solapada")).toBe(true);
+  });
 });
 
 describe("materializeAssessmentResults (PSI-26)", () => {

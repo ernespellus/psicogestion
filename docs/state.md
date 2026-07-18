@@ -11,6 +11,17 @@
 
 ## Últimos cambios
 
+- 2026-07-18 — **PSI-56** (deudas checklist: solapamientos en backend + logs sin PII)
+  HECHO (implementación directa desde diseño aprobado del arquitecto). La constraint
+  gist de solapamientos ya existía en Postgres (`schema.sql:228`); PSI-56 cableó el
+  manejo del rechazo: `flushOutbox` clasifica errores (23xxx/42501 = permanente →
+  dead-letter `SyncError` sin PII en `localDB` + badge rojo en `SyncStatusBadge`;
+  resto = transitorio con reintentos). Nueva edición del registro limpia su error
+  (`enqueue`→`clearSyncError`). Logs: `src/utils/logSafety.ts` (`redactError` +
+  `scanSourceForUnsafeLogs`) + test-lint que escanea `server.ts` y `src/**` en CI;
+  convertidos los 4 logs de error desnudo de `server.ts` (report/autocomplete/triage/
+  retention) y las respuestas 500 de report/triage a `{error, code}` genérico.
+  293 tests verdes.
 - 2026-07-18 — **PSI-57** (subapartado "Evaluación" en la ficha: recorrido diagnóstico
   guiado) HECHO (implementación directa, sin fábrica). Entregado: (a) entrevista inicial
   estructurada compilada desde `knowledge/07-entrevista-inicial.md` → columna
@@ -57,6 +68,13 @@
   (evaluaciones vencidas/re-test) HECHOS.
 
 ## Pendientes de verificación manual
+
+- **PSI-56**: verificación SQL de la constraint de solapamientos (requiere Supabase
+  real): en el SQL Editor, dos `insert` de citas del mismo `owner_id` con tramos
+  solapados y `status='scheduled'` → el segundo debe fallar con `23P01`
+  (`exclusion constraint`). Después, recorrido en app: crear cita solapada desde un
+  segundo dispositivo/pestaña sin pre-check → tras el sync, badge rojo "1 sin guardar"
+  con tooltip sin PII, y al editar la cita local el error desaparece y re-sincroniza.
 
 - **PSI-26**: recorrido E2E con Supabase real — enviar PHQ-9 desde ficha, abrir link en navegador incógnito, responder con ítem 9 positivo, verificar notificación `clinical_risk` en app, comprobar PastEvaluation pasa a "pasado" con severidad tras sincronizar. Curl de 4 endpoints nuevos (`POST /api/portal/assessment`, `GET /api/portal/token/:token`, `GET/POST /api/portal/assessment/:token`) contra Supabase real.
 - **PSI-25**: flujo E2E completo con Supabase real — generar recordatorio (endpoint

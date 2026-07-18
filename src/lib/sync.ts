@@ -14,7 +14,8 @@
 // operaciones quedan encoladas en el outbox hasta que vuelve la conectividad.
 
 import { supabase, supabaseEnabled, getUserId } from "./supabaseClient";
-import { localDB, OutboxOp } from "../utils/localDB";
+import { localDB, OutboxOp, SyncError } from "../utils/localDB";
+import { redactError } from "../utils/logSafety";
 import {
   patientToRow, noteToRow, appointmentToRow, invoiceToRow, reportToRow,
   templateToRow, notificationToRow, genogramToRow, auditToRow,
@@ -77,6 +78,38 @@ function buildRow(table: string, id: string, ownerId: string): Record<string, an
 const conflictKeyFor = (table: string) => (table === "genograms" ? "patient_id" : "id");
 
 // ---------------------------------------------------------------------------
+// Clasificación de errores de push (PSI-56).
+// Un rechazo por integridad (23xxx: exclusion/unique/fk…) o por RLS (42501) es
+// PERMANENTE: reintentar la misma fila fallará siempre. Todo lo demás (red,
+// timeouts, 5xx, errores sin code) se trata como transitorio — clasificar de
+// más un corte de red descartaría datos.
+// ---------------------------------------------------------------------------
+export function isPermanentSyncError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  if (typeof code !== "string") return false;
+  return code.startsWith("23") || code === "42501";
+}
+
+/**
+ * Convierte un rechazo permanente en un `SyncError` legible para el
+ * profesional. El mensaje NUNCA incluye `err.message` crudo ni datos de la
+ * fila (podrían contener PII); solo texto fijo por tipo de error.
+ */
+export function humanizeSyncError(op: OutboxOp, err: unknown): SyncError {
+  const pgCode = String((err as { code?: unknown } | null | undefined)?.code ?? "");
+  let code = "CONSTRAINT_VIOLATION";
+  let message = "Un cambio quedó sin guardar porque la base de datos lo rechazó. Revisa el registro y vuelve a editarlo.";
+  if (pgCode === "23P01" && op.table === "appointments") {
+    code = "APPOINTMENT_OVERLAP";
+    message = "Una cita quedó sin guardar porque solapa con otra en la agenda. Ábrela y cámbiala de hora.";
+  } else if (pgCode === "42501") {
+    code = "PERMISSION_DENIED";
+    message = "Un cambio quedó sin guardar por falta de permisos en el servidor. Revisa la sesión.";
+  }
+  return { table: op.table, id: op.id, code, message, ts: Date.now() };
+}
+
+// ---------------------------------------------------------------------------
 // PUSH: vacía el outbox contra Supabase
 // ---------------------------------------------------------------------------
 async function flushOutbox(ownerId: string): Promise<void> {
@@ -108,9 +141,20 @@ async function flushOutbox(ownerId: string): Promise<void> {
       }
       done.push(op);
     } catch (err) {
-      // Incrementa el contador de reintentos y deja la op en el outbox.
-      localDB.incrementOutboxRetries(op);
-      console.warn(`[sync] fallo subiendo ${op.table}/${op.id} (intento ${(op.retries ?? 0) + 1}/${MAX_RETRIES}):`, err);
+      if (isPermanentSyncError(err)) {
+        // Rechazo por constraint/RLS: reintentar es inútil. Se retira la op
+        // (dead-letter) y se registra un SyncError sin PII para avisar en el
+        // badge. El registro local NO se borra: el profesional lo corrige y
+        // la nueva edición re-encola la op (enqueue limpia el SyncError).
+        const syncError = humanizeSyncError(op, err);
+        localDB.recordSyncError(syncError);
+        done.push(op);
+        console.warn(`[sync] rechazo permanente ${op.table}/${op.id}: ${syncError.code}`);
+      } else {
+        // Transitorio: incrementa el contador de reintentos y deja la op en el outbox.
+        localDB.incrementOutboxRetries(op);
+        console.warn(`[sync] fallo subiendo ${op.table}/${op.id} (intento ${(op.retries ?? 0) + 1}/${MAX_RETRIES}):`, redactError(err));
+      }
     }
   }
   if (done.length) localDB.removeFromOutbox(done);
@@ -333,6 +377,16 @@ export function startSync(): void {
 
 export function pendingSyncCount(): number {
   return localDB.getOutbox().length;
+}
+
+/** Rechazos permanentes registrados (dead-letter), para el badge de estado. */
+export function getSyncErrors(): SyncError[] {
+  return localDB.getSyncErrors();
+}
+
+/** Descarta un error de sync ya atendido por el profesional. */
+export function dismissSyncError(table: string, id: string): void {
+  localDB.clearSyncError(table, id);
 }
 
 /** Indica si la sincronización con Supabase está configurada (env presentes). */

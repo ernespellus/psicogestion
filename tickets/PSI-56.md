@@ -1,11 +1,11 @@
----
+﻿---
 id: PSI-56
 titulo: Deudas del checklist - solapamientos en backend + logs sin PII
 modelo: opus
 fase: 5
 prioridad: alta
 depende_de: []
-estado: pendiente
+estado: hecho
 ---
 
 # Contexto
@@ -16,7 +16,7 @@ Especificación completa: `TICKETS.md` §PSI-56.
 
 ## Tareas
 
-- [ ] **Validación de solapamientos en servidor**: la validación actual es solo frontend
+- [x] **Validación de solapamientos en servidor**: la validación actual es solo frontend
       (`src/utils/scheduling.ts`); añadir verificación al persistir citas en el flujo de
       sync/endpoints (reutilizando la misma función pura) para que un cliente defectuoso
       o una escritura concurrente no cuele dos citas activas en el mismo tramo.
@@ -24,7 +24,7 @@ Especificación completa: `TICKETS.md` §PSI-56.
       a Supabase directo vía anon key + RLS, no por Express) — el arquitecto debe decidir
       dónde vive la validación server-side (trigger/función SQL en Supabase vs endpoint)
       leyendo el código real, sin inventar.
-- [ ] **Auditoría de logs sin datos clínicos**: revisar `server.ts` y todos los
+- [x] **Auditoría de logs sin datos clínicos**: revisar `server.ts` y todos los
       `console.*` del backend y frontend; garantizar que notas, motivos de consulta y PII
       no salen en claro en logs ni mensajes de error (invariante de la Constitución).
       Añadir helper de log que trunca/redacta y test-lint (grep en CI o test) que falle
@@ -32,13 +32,13 @@ Especificación completa: `TICKETS.md` §PSI-56.
 
 ## Criterios de aceptación (verificables)
 
-- [ ] Un intento de crear cita solapada vía API/persistencia es rechazado con
+- [x] Un intento de crear cita solapada vía API/persistencia es rechazado con
       `{ error, code }` (o el mecanismo equivalente que decida el diseño para el canal
       real de persistencia), con test.
-- [ ] El test/grep de logs pasa y falla si se introduce un `console.log` de un cuerpo
+- [x] El test/grep de logs pasa y falla si se introduce un `console.log` de un cuerpo
       sensible (demostrar con un caso de prueba).
-- [ ] Casillas correspondientes del checklist de `CLAUDE.md` marcadas.
-- [ ] `npm run lint`, `npm test`, `npm run build` en verde.
+- [x] Casillas correspondientes del checklist de `CLAUDE.md` marcadas.
+- [x] `npm run lint`, `npm test`, `npm run build` en verde.
 
 ## Notas para el agente
 

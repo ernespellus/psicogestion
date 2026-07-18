@@ -188,10 +188,11 @@ crear usuario, firmar DPA). Revisión de retención (no destructiva):
 - [x] Auditoría sincronizada a Supabase
 - [x] Exportación de informes/fichas a PDF/Excel **protegidos con contraseña**
 - [x] Endpoints de IA protegidos con JWT de Supabase (`requireAuth`)
-- [ ] Logs sin datos de pacientes (revisar; las notas no deben salir en claro)
+- [x] Logs sin datos de pacientes (`redactError` + test-lint `logSafety.test.ts`, PSI-56)
 - [ ] Registro de Actividades de Tratamiento (RAT) documentado
 - [ ] Backups automáticos de Supabase activados + DPA firmado
-- [ ] Validación de solapamientos de agenda en backend
+- [x] Validación de solapamientos de agenda en backend (constraint gist en Postgres +
+      manejo del rechazo en sync con aviso al profesional, PSI-56)
 
 ---
 

@@ -796,7 +796,7 @@ documentos, sin datos nuevos de pacientes.**
 de alta una brecha muestra el aviso del plazo de 72 h; la revisión anual vence y crea
 tarea.
 
-## 🔴 PSI-56 — Deudas del checklist: solapamientos en backend + logs sin PII · Esfuerzo: S · PENDIENTE
+## ✅ PSI-56 — Deudas del checklist: solapamientos en backend + logs sin PII · Esfuerzo: S · HECHO (2026-07-18)
 **Dos casillas abiertas del checklist de seguridad de CLAUDE.md. Sin funcionalidad
 nueva: endurecimiento.**
 - **Validación de solapamientos en servidor**: la validación actual es solo frontend

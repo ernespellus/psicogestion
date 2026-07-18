@@ -19,6 +19,7 @@ const STORAGE_KEYS = {
   AUDIT_LOGS: "psico_audit_logs",
   SETTINGS: "psico_app_settings",
   OUTBOX: "psico_sync_outbox",
+  SYNC_ERRORS: "psico_sync_errors",
   PORTAL_TOKENS: "psico_portal_tokens",
   MATERIALIZED_ASSESSMENTS: "psico_materialized_assessments",
 };
@@ -30,6 +31,18 @@ export interface OutboxOp {
   id: string;           // id local del registro (== id en Supabase)
   ts: number;           // momento en que se encoló (last-write-wins)
   retries?: number;     // número de intentos fallidos acumulados
+}
+
+// Rechazo PERMANENTE de Supabase (constraint/RLS) sobre una op del outbox:
+// reintentar es inútil, así que la op se retira y queda registrado aquí para
+// avisar al profesional (SyncStatusBadge). `message` es siempre un texto
+// humanizado sin PII — nunca el error crudo de Postgres ni datos de la fila.
+export interface SyncError {
+  table: string;
+  id: string;           // id del registro local afectado
+  code: string;         // p. ej. APPOINTMENT_OVERLAP, CONSTRAINT_VIOLATION, PERMISSION_DENIED
+  message: string;      // texto para el profesional, sin PII
+  ts: number;
 }
 
 // Initial realistic psychological vocabulary for Spanish psychologists
@@ -376,6 +389,9 @@ class LocalDB {
     const box = this.getOutbox().filter(o => !(o.table === table && o.id === id));
     box.push({ table, op, id, ts: Date.now() });
     this.set(STORAGE_KEYS.OUTBOX, box);
+    // Una edición nueva del registro "resuelve" su error de sync anterior:
+    // la op vuelve al outbox y se reintentará con el contenido corregido.
+    this.clearSyncError(table, id);
   }
 
   getOutbox(): OutboxOp[] {
@@ -396,6 +412,24 @@ class LocalDB {
         : o
     );
     this.set(STORAGE_KEYS.OUTBOX, box);
+  }
+
+  // --- Errores permanentes de sync (dead-letter, PSI-56) ---------------------
+  getSyncErrors(): SyncError[] {
+    return this.get<SyncError[]>(STORAGE_KEYS.SYNC_ERRORS, []);
+  }
+
+  /** Registra (upsert por tabla+id) un rechazo permanente de Supabase. */
+  recordSyncError(error: SyncError): void {
+    const rest = this.getSyncErrors().filter(e => !(e.table === error.table && e.id === error.id));
+    rest.push(error);
+    this.set(STORAGE_KEYS.SYNC_ERRORS, rest);
+  }
+
+  clearSyncError(table: string, id: string): void {
+    const errors = this.getSyncErrors();
+    const remaining = errors.filter(e => !(e.table === table && e.id === id));
+    if (remaining.length !== errors.length) this.set(STORAGE_KEYS.SYNC_ERRORS, remaining);
   }
 
   /** Aplica un cambio recibido de Supabase en la caché local sin re-encolarlo. */

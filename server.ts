@@ -17,6 +17,7 @@ import { classifyToken, actionToAppointmentUpdate, toPortalView, isValidPortalAc
 import { createRateLimiter } from "./src/utils/rateLimit";
 import { getSelfAdministrableInstrument, validateAssessmentAnswers, scoreAssessment } from "./src/utils/assessments";
 import { evaluateRedFlags } from "./src/utils/redFlags";
+import { redactError } from "./src/utils/logSafety";
 
 // Load environment variables
 dotenv.config();
@@ -121,8 +122,10 @@ Mantén un tono completamente confidencial, ético y empático. Evita usar diagn
 
     res.json({ report: response.text });
   } catch (error: any) {
-    console.error("Gemini report generation failed:", error);
-    res.status(500).json({ error: "Fallo en la generación con Gemini API: " + error.message });
+    // Nunca loguear/devolver el error entero: el SDK puede incrustar el prompt
+    // (que aquí contiene notas clínicas, Art. 9 RGPD).
+    console.error("Gemini report generation failed:", redactError(error));
+    res.status(500).json({ error: "Fallo en la generación del informe con la IA.", code: "AI_REPORT_FAILED" });
   }
 });
 
@@ -165,7 +168,7 @@ Proporciona una lista de exactamente 5 sugerencias o completaciones clínicas de
     const result = JSON.parse(response.text || "{}");
     res.json(result);
   } catch (error: any) {
-    console.error("Gemini autocomplete failed:", error);
+    console.error("Gemini autocomplete failed:", redactError(error));
     // Return empty list on failure, gracefully falling back to local adaptive suggestions
     res.json({ suggestions: [] });
   }
@@ -241,8 +244,9 @@ esté en el diccionario cerrado anterior; si ninguno aplica, devuelve una lista 
 
     res.json({ symptoms, usedAI: true });
   } catch (error: any) {
-    console.error("Gemini triage failed:", error);
-    res.status(500).json({ error: "Fallo en la extracción de triaje con Gemini API: " + error.message });
+    // El error del SDK puede incrustar el prompt (incluye el motivo de consulta).
+    console.error("Gemini triage failed:", redactError(error));
+    res.status(500).json({ error: "Fallo en la extracción de triaje.", code: "AI_TRIAGE_FAILED" });
   }
 });
 
@@ -259,7 +263,7 @@ app.get("/api/retention/review", requireAuth, async (req, res) => {
     if (error) throw error;
     res.json({ expired: data });
   } catch (error: any) {
-    console.error("Retention review failed:", error);
+    console.error("Retention review failed:", redactError(error));
     res.status(500).json({ error: "Fallo en la revisión de retención", code: "REVIEW_FAILED" });
   }
 });

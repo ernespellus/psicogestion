@@ -4,8 +4,9 @@
  */
 
 import React, { useState, useEffect, useCallback } from "react";
-import { Cloud, CloudOff, RefreshCw, CheckCircle2, UploadCloud } from "lucide-react";
-import { pendingSyncCount, isSyncing, isSyncEnabled, syncNow } from "../lib/sync";
+import { Cloud, CloudOff, RefreshCw, CheckCircle2, UploadCloud, AlertTriangle } from "lucide-react";
+import { pendingSyncCount, isSyncing, isSyncEnabled, syncNow, getSyncErrors } from "../lib/sync";
+import { SyncError } from "../utils/localDB";
 
 // Badge que refleja el estado del motor offline-first: cuántos cambios quedan
 // por subir, si estamos sin conexión y si hay una sincronización en curso.
@@ -14,11 +15,13 @@ export default function SyncStatusBadge() {
   const [pending, setPending] = useState(() => pendingSyncCount());
   const [online, setOnline] = useState(() => navigator.onLine);
   const [syncing, setSyncing] = useState(() => isSyncing());
+  const [errors, setErrors] = useState<SyncError[]>(() => getSyncErrors());
 
   const refresh = useCallback(() => {
     setPending(pendingSyncCount());
     setOnline(navigator.onLine);
     setSyncing(isSyncing());
+    setErrors(getSyncErrors());
   }, []);
 
   useEffect(() => {
@@ -53,7 +56,12 @@ export default function SyncStatusBadge() {
   let label = "Al día";
   let color = "text-emerald-400 border-emerald-900/50 bg-emerald-950/30";
 
-  if (!online) {
+  // Prioridad: error permanente > sin conexión > sincronizando > pendientes > al día.
+  if (errors.length > 0 && online) {
+    icon = <AlertTriangle className="h-3.5 w-3.5 text-red-500" />;
+    label = `${errors.length} sin guardar`;
+    color = "text-red-400 border-red-900/50 bg-red-950/30";
+  } else if (!online) {
     icon = <CloudOff className="h-3.5 w-3.5 text-amber-500" />;
     label = pending > 0 ? `Sin conexión · ${pending}` : "Sin conexión";
     color = "text-amber-400 border-amber-900/50 bg-amber-950/30";
@@ -71,7 +79,13 @@ export default function SyncStatusBadge() {
     <button
       onClick={handleSyncNow}
       disabled={syncing || !online}
-      title={online ? "Sincronizar ahora con Supabase" : "Sin conexión: los cambios se subirán al recuperar la conexión"}
+      title={
+        errors.length > 0 && online
+          ? errors.map(e => e.message).join(" · ")
+          : online
+            ? "Sincronizar ahora con Supabase"
+            : "Sin conexión: los cambios se subirán al recuperar la conexión"
+      }
       className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-semibold transition-all cursor-pointer disabled:cursor-default ${color}`}
     >
       <span className="flex items-center gap-1.5">
