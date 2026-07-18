@@ -939,13 +939,10 @@ app.post("/api/notify/appointment-reminder", requireAuth, async (req, res) => {
 });
 
 // =============================================================================
-// SCHEDULER: recordatorios automáticos de cita (24-48h antes)
+// SCHEDULER: secuencias de mensajes automatizados (PSI-27)
 // =============================================================================
-// Cada hora busca citas programadas con recordatorio pendiente dentro de la
-// ventana y las envía por los canales activos, respetando SIEMPRE el
-// consentimiento de notificaciones del paciente (RGPD). Sin consentimiento se
-// registra 'blocked_no_consent' y no se envía nada. Requiere Supabase
-// configurado (en modo 100% local no hay datos en el servidor).
+// runSequenceSweep unifica los tres barridos periódicos. Cada secuencia es
+// idempotente (usa notification ID determinista para no duplicar envíos).
 const REMINDER_WINDOW_HOURS = 48;
 const REMINDER_SWEEP_INTERVAL_MS = 60 * 60 * 1000; // cada hora
 
@@ -1050,11 +1047,394 @@ async function runReminderSweep(): Promise<void> {
   }
 }
 
+// =============================================================================
+// SCHEDULER: secuencias de mensajes automatizados (PSI-27)
+// =============================================================================
+// Cada barrido consume la configuración de secuencias desde app_settings del
+// owner y es idempotente (mismo notification ID = no duplica).
+// No requiere Supabase: si no hay conexión, el barrido se salta (nada que hacer).
+
+// Importación perezosa de las funciones puras de secuencia (se evitan imports
+// circulares con los módulos del frontend — estas no dependen de ellos).
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const seqUtils = require("./src/utils/messageSequences") as typeof import("./src/utils/messageSequences");
+
+const SEQ_SWEEP_INTERVAL_MS = 60 * 60 * 1000; // cada hora (misma frecuencia que recordatorios)
+
+/**
+ * Construye un portal link de reenganche para una cita cancelada/no-show.
+ * Lo usa runNoShowSweep para añadir el link al mensaje.
+ */
+async function buildReengagementPortalLink(
+  ownerId: string,
+  patientId: string,
+  appointmentId: string,
+  appointmentDate: string,
+  appointmentTime: string,
+): Promise<string | undefined> {
+  if (!supabaseAdmin) return undefined;
+  try {
+    const startsAt = new Date(`${appointmentDate}T${appointmentTime}:00`).getTime();
+    const tok = await createPortalToken({ ownerId, patientId, appointmentId, appointmentStart: startsAt });
+    return tok ? buildPortalLink(tok) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Barra todas las citas canceladas/no-show cuya ventana de 48h ha transcurrido
+ * y envía el mensaje de reenganche si procede (consentimiento + no enviado aún).
+ */
+async function runNoShowSweep(): Promise<void> {
+  if (!supabaseAdmin) return;
+  try {
+    const now = Date.now();
+    const cutoff48h = new Date(now - 48 * 3600_000).toISOString(); // ≥48h atrás
+
+    // Citas canceladas o no-show con fecha+hora ya pasadas hace ≥48h.
+    const { data: apps, error } = await supabaseAdmin
+      .from("appointments")
+      .select("id, owner_id, patient_id, patient_name, date, time")
+      .in("status", ["canceled", "no_show"])
+      .lt("date", cutoff48h.split("T")[0]); // fecha ya pasó
+    if (error || !apps?.length) return;
+
+    for (const app of apps) {
+      const startsAt = new Date(`${app.date}T${app.time || "00:00"}:00`).getTime();
+      if (now < startsAt + 48 * 3600_000) continue; // ventana aún no transcurrida
+
+      // Obtener settings del owner para la configuración de secuencias.
+      const { data: settings } = await supabaseAdmin
+        .from("app_settings")
+        .select("clinic_name, sequences")
+        .eq("user_id", app.owner_id)
+        .maybeSingle();
+
+      const seq = seqUtils.getSequenceSettings(settings ?? {});
+      if (!seq.enabled || !seq.noShowReengagement.enabled) continue;
+
+      const patient = await (
+        await import("@supabase/supabase-js")
+      ).createClient(
+        supabaseUrl!,
+        supabaseServiceKey!,
+        { auth: { persistSession: false } },
+      );
+      const { data: p } = await patient
+        .from("patients")
+        .select("id, name, email, phone, notification_consent")
+        .eq("id", app.patient_id)
+        .maybeSingle();
+      if (!p) continue;
+
+      // Verificar idempotencia: ¿ya se envió seq-noshow-{appointmentId}?
+      const notifId = seqUtils.noShowNotifId(app.id);
+      const { data: existing } = await supabaseAdmin
+        .from("notifications")
+        .select("id")
+        .eq("owner_id", app.owner_id)
+        .eq("id", notifId)
+        .maybeSingle();
+      if (existing) continue;
+
+      if (p.notification_consent !== true) {
+        await supabaseAdmin.from("notifications").upsert({
+          id: notifId, owner_id: app.owner_id,
+          recipient_type: "patient", recipient_name: p.name,
+          message: `Mensaje de reenganche NO enviado a ${p.name} (cita ${app.date}): sin consentimiento de notificaciones.`,
+          type: "no_show_reengagement", channel: "system",
+          status: "blocked_no_consent", date: new Date().toISOString(),
+        }, { onConflict: "id" });
+        continue;
+      }
+
+      const channel = seq.noShowReengagement.channel;
+      const recipient = channel === "email" ? p.email : p.phone;
+      if (!recipient) continue;
+
+      const portalLink = await buildReengagementPortalLink(
+        app.owner_id, app.patient_id, app.id, app.date, app.time,
+      );
+      const fecha = new Date(`${app.date}T${app.time || "00:00"}:00`).toLocaleDateString("es-ES");
+      const message = seqUtils.buildNoShowMessage(seq.noShowReengagement.template, {
+        nombre: p.name, fecha, portalLink: portalLink ?? "",
+        clinicName: settings?.clinic_name ?? "",
+      });
+
+      const subject = "Nos gustaría saber cómo estás";
+      let status: "sent" | "simulated" | "failed" | "blocked_no_consent" = "blocked_no_consent";
+
+      if (channel === "email") {
+        try {
+          const r = await sendEmailResend(recipient, subject, message);
+          status = r.status;
+        } catch (err: any) {
+          console.error(`[sequences] fallo email noshow ${app.id}:`, err.message);
+          status = "failed";
+        }
+      } else {
+        try {
+          const r = await sendWhatsAppTwilio(recipient, message);
+          status = r.status;
+        } catch (err: any) {
+          console.error(`[sequences] fallo whatsapp noshow ${app.id}:`, err.message);
+          status = "failed";
+        }
+      }
+
+      await supabaseAdmin.from("notifications").upsert({
+        id: notifId, owner_id: app.owner_id,
+        recipient_type: "patient", recipient_name: p.name,
+        message: status === "failed"
+          ? `Fallo en el mensaje de reenganche (${channel}) a ${p.name} (cita ${fecha}).`
+          : `Mensaje de reenganche (${channel}) enviado a ${p.name} (cita ${fecha}).`,
+        type: "no_show_reengagement",
+        channel, status: status === "simulated" ? "sent" : status,
+        date: new Date().toISOString(),
+      }, { onConflict: "id" });
+    }
+  } catch (err: any) {
+    console.error("[sequences] barrido noshow fallido:", redactError(err));
+  }
+}
+
+/**
+ * Barra pacientes inactivos cuyo periodo de seguimiento ha transcurrido
+ * y envía el mensaje de reactivación si hay consentimiento y no se ha enviado
+ * para ese periodo de meses.
+ */
+async function runReactivationSweep(): Promise<void> {
+  if (!supabaseAdmin) return;
+  try {
+    const { data: patients, error } = await supabaseAdmin
+      .from("patients")
+      .select("id, owner_id, name, email, phone, notification_consent, updated_at")
+      .eq("status", "inactive");
+    if (error || !patients?.length) return;
+
+    for (const p of patients) {
+      const { data: settings } = await supabaseAdmin
+        .from("app_settings")
+        .select("clinic_name, sequences")
+        .eq("user_id", p.owner_id)
+        .maybeSingle();
+
+      const seq = seqUtils.getSequenceSettings(settings ?? {});
+      if (!seq.enabled || !seq.patientReactivation.enabled) continue;
+
+      const months = seq.patientReactivation.followupMonths;
+      const notifId = seqUtils.reactivationNotifId(p.id, months);
+
+      const { data: existing } = await supabaseAdmin
+        .from("notifications")
+        .select("id")
+        .eq("owner_id", p.owner_id)
+        .eq("id", notifId)
+        .maybeSingle();
+      if (existing) continue;
+
+      // ¿Han transcurrido followupMonths desde updated_at (momento de la baja)?
+      const inactiveMs = new Date(p.updated_at).getTime();
+      const requiredMs = months * 30 * 24 * 3600_000;
+      if (Date.now() < inactiveMs + requiredMs) continue;
+
+      if (p.notification_consent !== true) {
+        await supabaseAdmin.from("notifications").upsert({
+          id: notifId, owner_id: p.owner_id,
+          recipient_type: "patient", recipient_name: p.name,
+          message: `Mensaje de reactivación NO enviado a ${p.name}: sin consentimiento de notificaciones.`,
+          type: "patient_reactivation", channel: "system",
+          status: "blocked_no_consent", date: new Date().toISOString(),
+        }, { onConflict: "id" });
+        continue;
+      }
+
+      const channel = seq.patientReactivation.channel;
+      const recipient = channel === "email" ? p.email : p.phone;
+      if (!recipient) continue;
+
+      // Generar un portal link genérico (sin cita específica).
+      const portalLink = `${process.env.APP_URL || ""}/`;
+      const message = seqUtils.buildReactivationMessage(seq.patientReactivation.template, {
+        nombre: p.name, portalLink, clinicName: settings?.clinic_name ?? "",
+      });
+
+      const subject = "¿Cómo estás? Queremos saber de ti";
+      let status: "sent" | "simulated" | "failed" = "failed";
+
+      if (channel === "email") {
+        try {
+          const r = await sendEmailResend(recipient, subject, message);
+          status = r.status;
+        } catch (err: any) {
+          console.error(`[sequences] fallo email reactivar ${p.id}:`, err.message);
+          status = "failed";
+        }
+      } else {
+        try {
+          const r = await sendWhatsAppTwilio(recipient, message);
+          status = r.status;
+        } catch (err: any) {
+          console.error(`[sequences] fallo whatsapp reactivar ${p.id}:`, err.message);
+          status = "failed";
+        }
+      }
+
+      await supabaseAdmin.from("notifications").upsert({
+        id: notifId, owner_id: p.owner_id,
+        recipient_type: "patient", recipient_name: p.name,
+        message: status === "failed"
+          ? `Fallo en el mensaje de reactivación (${channel}) a ${p.name}.`
+          : `Mensaje de reactivación (${channel}) enviado a ${p.name}.`,
+        type: "patient_reactivation",
+        channel, status: status === "simulated" ? "sent" : status,
+        date: new Date().toISOString(),
+      }, { onConflict: "id" });
+    }
+  } catch (err: any) {
+    console.error("[sequences] barrido reactivación fallido:", redactError(err));
+  }
+}
+
+/**
+ * Barra citas creadas en la última hora que sean la primera de su paciente
+ * y envía el mensaje de preparación si hay consentimiento y no se ha enviado
+ * aún para ese paciente.
+ */
+async function runFirstAppointmentSweep(): Promise<void> {
+  if (!supabaseAdmin) return;
+  try {
+    const cutoff = new Date(Date.now() - 3600_000).toISOString(); // 1h atrás
+
+    // Citas creadas en la última hora (todas las que potencialmente son nuevas).
+    const { data: apps, error } = await supabaseAdmin
+      .from("appointments")
+      .select("id, owner_id, patient_id, patient_name, date, time, created_at")
+      .gte("created_at", cutoff);
+    if (error || !apps?.length) return;
+
+    for (const app of apps) {
+      const { data: settings } = await supabaseAdmin
+        .from("app_settings")
+        .select("clinic_name, sequences")
+        .eq("user_id", app.owner_id)
+        .maybeSingle();
+
+      const seq = seqUtils.getSequenceSettings(settings ?? {});
+      if (!seq.enabled || !seq.firstAppointmentPrep.enabled) continue;
+
+      const notifId = seqUtils.firstApptNotifId(app.patient_id);
+
+      // ¿Ya se envió un mensaje de primera cita a este paciente?
+      const { data: existing } = await supabaseAdmin
+        .from("notifications")
+        .select("id")
+        .eq("owner_id", app.owner_id)
+        .eq("id", notifId)
+        .maybeSingle();
+      if (existing) continue;
+
+      // ¿Es esta la primera cita del paciente? (ninguna otra cita existe).
+      const { count } = await supabaseAdmin
+        .from("appointments")
+        .select("id", { count: "exact", head: true })
+        .eq("patient_id", app.patient_id);
+      if (!count || count > 1) continue; // no es la primera o hay error
+
+      const patient = await (
+        await import("@supabase/supabase-js")
+      ).createClient(
+        supabaseUrl!,
+        supabaseServiceKey!,
+        { auth: { persistSession: false } },
+      );
+      const { data: p } = await patient
+        .from("patients")
+        .select("id, name, email, phone, notification_consent")
+        .eq("id", app.patient_id)
+        .maybeSingle();
+      if (!p) continue;
+
+      if (p.notification_consent !== true) {
+        await supabaseAdmin.from("notifications").upsert({
+          id: notifId, owner_id: app.owner_id,
+          recipient_type: "patient", recipient_name: p.name,
+          message: `Mensaje de preparación de primera cita NO enviado a ${p.name}: sin consentimiento de notificaciones.`,
+          type: "first_appointment_prep", channel: "system",
+          status: "blocked_no_consent", date: new Date().toISOString(),
+        }, { onConflict: "id" });
+        continue;
+      }
+
+      const channel = seq.firstAppointmentPrep.channel;
+      const recipient = channel === "email" ? p.email : p.phone;
+      if (!recipient) continue;
+
+      const fecha = new Date(`${app.date}T${app.time || "00:00"}:00`)
+        .toLocaleDateString("es-ES", { dateStyle: "full" });
+      const message = seqUtils.buildFirstAppointmentMessage(seq.firstAppointmentPrep.template, {
+        nombre: p.name, fecha,
+        clinicName: settings?.clinic_name ?? "",
+      });
+
+      const subject = `Bienvenido/a a ${settings?.clinic_name ?? "nuestra consulta"}`;
+      let status: "sent" | "simulated" | "failed" = "failed";
+
+      if (channel === "email") {
+        try {
+          const r = await sendEmailResend(recipient, subject, message);
+          status = r.status;
+        } catch (err: any) {
+          console.error(`[sequences] fallo email primera cita ${app.id}:`, err.message);
+          status = "failed";
+        }
+      } else {
+        try {
+          const r = await sendWhatsAppTwilio(recipient, message);
+          status = r.status;
+        } catch (err: any) {
+          console.error(`[sequences] fallo whatsapp primera cita ${app.id}:`, err.message);
+          status = "failed";
+        }
+      }
+
+      await supabaseAdmin.from("notifications").upsert({
+        id: notifId, owner_id: app.owner_id,
+        recipient_type: "patient", recipient_name: p.name,
+        message: status === "failed"
+          ? `Fallo en el mensaje de preparación de primera cita (${channel}) a ${p.name}.`
+          : `Mensaje de preparación de primera cita (${channel}) enviado a ${p.name} (cita ${fecha}).`,
+        type: "first_appointment_prep",
+        channel, status: status === "simulated" ? "sent" : status,
+        date: new Date().toISOString(),
+      }, { onConflict: "id" });
+    }
+  } catch (err: any) {
+    console.error("[sequences] barrido primera cita fallido:", redactError(err));
+  }
+}
+
+/**
+ * Corre los tres barridos de secuencia. Cada uno es independiente
+ * y no falla los demás (try/catch individual).
+ */
+async function runSequenceSweep(): Promise<void> {
+  await Promise.allSettled([
+    runNoShowSweep(),
+    runReactivationSweep(),
+    runFirstAppointmentSweep(),
+  ]);
+}
+
 if (supabaseAdmin) {
   setInterval(runReminderSweep, REMINDER_SWEEP_INTERVAL_MS);
+  setInterval(runSequenceSweep, SEQ_SWEEP_INTERVAL_MS);
   // Primer barrido al arrancar (tras un pequeño margen para no competir con el boot).
   setTimeout(runReminderSweep, 15_000);
+  setTimeout(runSequenceSweep, 20_000);
   console.log(`[reminders] Scheduler activo: barrido cada ${REMINDER_SWEEP_INTERVAL_MS / 60000} min, ventana ${REMINDER_WINDOW_HOURS}h.`);
+  console.log(`[sequences] Scheduler activo: barrido cada ${SEQ_SWEEP_INTERVAL_MS / 60000} min.`);
 }
 
 // --- Server & Vite Middleware Configuration ---

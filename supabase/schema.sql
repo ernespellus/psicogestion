@@ -57,6 +57,11 @@ do $$ begin
   create type notification_status  as enum ('sent', 'pending', 'failed', 'blocked_no_consent');
 exception when duplicate_object then null; end $$;
 
+-- PSI-27: nuevas notificaciones de secuencias automatizadas
+alter type notification_type add value if not exists 'no_show_reengagement';
+alter type notification_type add value if not exists 'patient_reactivation';
+alter type notification_type add value if not exists 'first_appointment_prep';
+
 -- =============================================================================
 -- TRIGGER genérico: actualizar updated_at
 -- =============================================================================
@@ -95,6 +100,8 @@ alter table app_settings add column if not exists work_day_end_hour   int not nu
 alter table app_settings add column if not exists work_days            int[] not null default '{1,2,3,4,5}';
 -- Nombres de los campos personalizables de la ficha de paciente (antes solo en localStorage).
 alter table app_settings add column if not exists custom_field_keys    jsonb not null default '["Motivo de Consulta","Antecedentes Médicos","Objetivos Terapéuticos","Historial de Terapias"]'::jsonb;
+-- PSI-27: secuencias de mensajes automatizados (plantillas + configuración)
+alter table app_settings add column if not exists sequences jsonb;
 drop trigger if exists trg_app_settings_updated on app_settings;
 create trigger trg_app_settings_updated before update on app_settings
   for each row execute function set_updated_at();

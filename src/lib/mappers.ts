@@ -9,7 +9,7 @@
 import {
   Patient, SessionNote, Appointment, Invoice, ClinicalReport,
   ClinicalTemplate, SystemNotification, Genogram, AuditLogEntry, PortalToken,
-  SuggestionFeedback,
+  SuggestionFeedback, AppSettings, SequenceSettings,
 } from "../types";
 
 export type SyncTable =
@@ -328,4 +328,37 @@ export const rowToSuggestionFeedback = (r: any): SuggestionFeedback => ({
   verdict: r.verdict,
   reason: r.reason ?? undefined,
   timestamp: r.timestamp,
+});
+
+// --- AppSettings (PSI-27) -----------------------------------------------------
+// La tabla app_settings usa user_id (no owner_id) como clave primaria.
+// El campo `sequences` (jsonb) almacena toda la configuración de secuencias.
+
+export const appSettingsToRow = (s: AppSettings): Record<string, any> => ({
+  retention_years: s.retentionYears,
+  session_duration_min: s.sessionDurationMin,
+  clinic_name: s.clinicName ?? null,
+  collegiate_number: s.collegiateNumber ?? null,
+  default_session_price: s.defaultSessionPrice ?? 60,
+  work_day_start_hour: s.workDayStartHour ?? 9,
+  work_day_end_hour: s.workDayEndHour ?? 20,
+  work_days: s.workDays ?? [1, 2, 3, 4, 5],
+  custom_field_keys: s.customFieldKeys ?? [
+    "Motivo de Consulta", "Antecedentes Médicos",
+    "Objetivos Terapéuticos", "Historial de Terapias",
+  ],
+  sequences: s.sequences ?? null,
+});
+
+export const rowToAppSettings = (r: any): AppSettings => ({
+  retentionYears: r.retention_years ?? 5,
+  sessionDurationMin: r.session_duration_min ?? 50,
+  clinicName: r.clinic_name ?? undefined,
+  collegiateNumber: r.collegiate_number ?? undefined,
+  defaultSessionPrice: r.default_session_price ?? undefined,
+  workDayStartHour: r.work_day_start_hour ?? undefined,
+  workDayEndHour: r.work_day_end_hour ?? undefined,
+  workDays: r.work_days ?? undefined,
+  customFieldKeys: r.custom_field_keys ?? undefined,
+  sequences: r.sequences ?? undefined,
 });

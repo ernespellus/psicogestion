@@ -390,12 +390,18 @@ export interface ClinicalTemplate {
   isCustom: boolean;
 }
 
+export type SystemNotificationType =
+  | "appointment_reminder" | "invoice_payment" | "session_evolution"
+  | "psychometric_decline" | "portal_action" | "portal_assessment"
+  | "clinical_risk" | "no_show_reengagement" | "patient_reactivation"
+  | "first_appointment_prep";
+
 export interface SystemNotification {
   id: string;
   recipientType: "patient" | "doctor";
   recipientName: string;
   message: string;
-  type: "appointment_reminder" | "invoice_payment" | "session_evolution" | "psychometric_decline" | "portal_action" | "portal_assessment" | "clinical_risk";
+  type: SystemNotificationType;
   date: string;
   channel: "email" | "whatsapp" | "system";
   status: "sent" | "pending" | "failed" | "blocked_no_consent";
@@ -431,7 +437,30 @@ export interface PortalToken {
   meta?: PortalTokenMeta;
 }
 
-// Ajustes de la consulta (incluye la política de retención de datos)
+// Ajustes de la consulta (incluye la política de retención de datos y secuencias automatizadas)
+
+/** Configuración de una secuencia de mensaje automatizado (PSI-27). */
+export interface SequenceConfig {
+  /** Si la secuencia está activa globalmente. */
+  enabled: boolean;
+  /** Canal preferido: email o whatsapp. */
+  channel: "email" | "whatsapp";
+  /** Plantilla de mensaje con variables {{nombre}}, {{fecha}}, {{portalLink}}, {{clinicName}}. */
+  template: string;
+}
+
+/** Todas las secuencias de mensaje automatizado (PSI-27). */
+export interface SequenceSettings {
+  /** Control global de todas las secuencias (false = desactivadas todas). */
+  enabled: boolean;
+  /** Reenganche tras no-assistido: cita canceled/no_show sin reprogramar en 48h. */
+  noShowReengagement: SequenceConfig;
+  /** Seguimiento post-alta / reactivación: paciente inactive tras N meses. */
+  patientReactivation: SequenceConfig & { followupMonths: number };
+  /** Preparación de primera cita: al crear la primera cita del paciente. */
+  firstAppointmentPrep: SequenceConfig;
+}
+
 export interface AppSettings {
   // Retención legal mínima 5 años (Ley 41/2002). Configurable hasta 25
   // (p. ej. requisito de la Región de Murcia).
@@ -449,6 +478,8 @@ export interface AppSettings {
   // Nombres de los campos personalizables de la ficha de paciente (sincronizados
   // entre dispositivos vía app_settings, en vez de vivir solo en localStorage).
   customFieldKeys?: string[];
+  // Secuencias de mensaje automatizadas (PSI-27).
+  sequences?: SequenceSettings;
 }
 
 export const RETENTION_MIN_YEARS = 5;
