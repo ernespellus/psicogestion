@@ -33,6 +33,7 @@ import { Patient, SessionNote, PastEvaluation, Genogram, Appointment, AuditLogEn
 import { isValidDNI, looksLikeDNI, findDuplicateByDNI } from "../utils/dni";
 import { findDiagnosesValidatedByEvaluation, getPassedInstrumentDetails, getInstrumentSeries, detectPsychometricDecline } from "../utils/evaluations";
 import { INSTRUMENTS } from "../utils/instruments";
+import { getTrajectoryData } from "../utils/trajectories";
 import { CIE11_DIAGNOSES, searchCIE11 } from "../utils/cie11";
 import EvaluationWizard from "./EvaluationWizard";
 import GenogramWorkspace from "./GenogramWorkspace";
@@ -1392,12 +1393,15 @@ export default function PatientDetailsPage({
                 if (!instrument) return null;
                 const series = getInstrumentSeries(patient.pastEvaluations || [], acronym);
                 if (series.length < 2) return null;
+                // Determine initial severity from first evaluation result (PSI-32)
+                const initialSeverity = series[0]?.severity ?? "Moderada";
+                const trajectory = getTrajectoryData(acronym, initialSeverity);
                 return (
                   <div key={acronym} className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
                     <h3 className="text-xs font-bold text-slate-800 dark:text-white font-display">
                       Evolución {instrument.acronym} — {instrument.name}
                     </h3>
-                    <PsychometricChart instrument={instrument} series={series} />
+                    <PsychometricChart instrument={instrument} series={series} trajectory={trajectory} />
                   </div>
                 );
               })}

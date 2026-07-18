@@ -5,6 +5,8 @@
 
 import React, { useState } from "react";
 import { Instrument } from "../../utils/instruments";
+import type { TrajectoryData } from "../../utils/trajectories";
+import { getTrajectoryBandAtSession, isOnTrack, type Measurement } from "../../utils/trajectories";
 
 interface SeriesPoint {
   date: string;
@@ -15,6 +17,8 @@ interface SeriesPoint {
 interface PsychometricChartProps {
   instrument: Instrument;
   series: SeriesPoint[];
+  /** Trajectory data for the patient's initial severity (PSI-32). */
+  trajectory?: TrajectoryData | null;
 }
 
 const WIDTH = 560;
@@ -25,7 +29,6 @@ const PAD_TOP = 12;
 const PAD_BOTTOM = 26;
 
 // Bandas de severidad: gravedad ordinal mapeada sobre la paleta de estado fija
-// (good -> warning -> serious -> critical), nunca colores categóricos nuevos.
 const SEVERITY_RAMP = ["#0ca30c", "#fab219", "#ec835a", "#d03b3b"];
 
 function severityColor(bandIndex: number, totalBands: number): string {
@@ -35,9 +38,26 @@ function severityColor(bandIndex: number, totalBands: number): string {
   return SEVERITY_RAMP[Math.round(scaled)];
 }
 
-/** Gráfica de evolución de un instrumento psicométrico (PSI-18): línea temporal
- * con bandas de fondo por tramo de severidad. SVG propio (sin librería). */
-export default function PsychometricChart({ instrument, series }: PsychometricChartProps) {
+/** X position for a series index (linear mapping from 0..series.length-1 to the plot width). */
+function xForSeries(seriesLength: number, i: number, padLeft: number, plotWidth: number): number {
+  return padLeft + (seriesLength === 1 ? 0 : (i / (seriesLength - 1)) * plotWidth);
+}
+
+/** Y position for a score. */
+function yForScore(score: number, maxY: number, padTop: number, plotHeight: number): number {
+  return padTop + plotHeight - (Math.max(0, Math.min(score, maxY)) / maxY) * plotHeight;
+}
+
+/** Map series index to therapy session index (sessionIndex = seriesIndex × 4, starting at 0). */
+function sessionIndexForSeriesIdx(seriesIdx: number): number {
+  return seriesIdx * 4;
+}
+
+/** Gráfica de evolución de un instrumento psicométrico (PSI-18 + PSI-32):
+ *  línea temporal con bandas de fondo por severidad + opcionalmente la banda de
+ *  trayectoria esperada (p25–p75) superpuesta cuando se proporciona trajectory.
+ *  SVG propio (sin librería). */
+export default function PsychometricChart({ instrument, series, trajectory }: PsychometricChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   if (series.length < 2) return null;
@@ -46,14 +66,58 @@ export default function PsychometricChart({ instrument, series }: PsychometricCh
   const plotWidth = WIDTH - PAD_LEFT - PAD_RIGHT;
   const plotHeight = HEIGHT - PAD_TOP - PAD_BOTTOM;
 
-  const xFor = (i: number) => PAD_LEFT + (series.length === 1 ? 0 : (i / (series.length - 1)) * plotWidth);
-  const yFor = (score: number) => PAD_TOP + plotHeight - (Math.max(0, Math.min(score, maxY)) / maxY) * plotHeight;
-
-  const linePath = series
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(p.rawScore).toFixed(1)}`)
-    .join(" ");
-
   const hovered = hoverIdx !== null ? series[hoverIdx] : null;
+
+  // Compute trajectory band points if trajectory is available
+  const trajectoryBand = trajectory
+    ? series.map((_, i) => {
+        const si = sessionIndexForSeriesIdx(i);
+        return getTrajectoryBandAtSession(trajectory, si);
+      })
+    : null;
+
+  // Build p75 and p25 path for the trajectory band
+  const p75Path =
+    trajectoryBand
+      ? trajectoryBand
+          .map((pt, i) => {
+            const x = xForSeries(series.length, i, PAD_LEFT, plotWidth);
+            const y = yForScore(pt.p75, maxY, PAD_TOP, plotHeight);
+            return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+          })
+          .join(" ")
+      : null;
+
+  const p25Path =
+    trajectoryBand
+      ? [...trajectoryBand]
+          .reverse()
+          .map((pt, i) => {
+            // Reverse: last → first. i=0 is last point (highest x).
+            const realIdx = series.length - 1 - i;
+            const x = xForSeries(series.length, realIdx, PAD_LEFT, plotWidth);
+            const y = yForScore(pt.p25, maxY, PAD_TOP, plotHeight);
+            return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+          })
+          .join(" ")
+      : null;
+
+  const trajectoryAreaPath = trajectoryBand && p75Path && p25Path ? `${p75Path} ${p25Path} Z` : null;
+
+  // Check if on track when trajectory is available
+  const trackResult =
+    trajectory && trajectoryBand
+      ? isOnTrack(
+          series.map((p, i) => ({
+            sessionIndex: sessionIndexForSeriesIdx(i),
+            rawScore: p.rawScore,
+            date: p.date,
+          })) as Measurement[],
+          trajectory
+        )
+      : null;
+
+  const onTrack = trackResult?.onTrack ?? true;
 
   return (
     <div className="space-y-1.5">
@@ -68,49 +132,113 @@ export default function PsychometricChart({ instrument, series }: PsychometricCh
           <rect
             key={`${band.severity}-${idx}`}
             x={PAD_LEFT}
-            y={yFor(band.max)}
+            y={yForScore(band.max, maxY, PAD_TOP, plotHeight)}
             width={plotWidth}
-            height={Math.max(0, yFor(band.min) - yFor(band.max))}
+            height={Math.max(
+              0,
+              yForScore(band.min, maxY, PAD_TOP, plotHeight) -
+                yForScore(band.max, maxY, PAD_TOP, plotHeight)
+            )}
             fill={severityColor(idx, instrument.cutoffs.length)}
             opacity={0.1}
           />
         ))}
 
-        {/* Eje Y (hairline) */}
+        {/* Banda de trayectoria esperada p25–p75 (PSI-32) */}
+        {trajectoryAreaPath && (
+          <path
+            d={trajectoryAreaPath}
+            fill="#f59e0b"
+            opacity={0.1}
+            stroke="none"
+          />
+        )}
+
+        {/* Línea p75 de la trayectoria (PSI-32) */}
+        {p75Path && (
+          <path
+            d={p75Path}
+            fill="none"
+            stroke="#f59e0b"
+            strokeWidth={1.5}
+            strokeDasharray="4 2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            opacity={0.7}
+          />
+        )}
+
+        {/* Eje Y */}
         <line x1={PAD_LEFT} y1={PAD_TOP} x2={PAD_LEFT} y2={HEIGHT - PAD_BOTTOM} stroke="#c3c2b7" strokeWidth={1} />
         <line x1={PAD_LEFT} y1={HEIGHT - PAD_BOTTOM} x2={WIDTH - PAD_RIGHT} y2={HEIGHT - PAD_BOTTOM} stroke="#c3c2b7" strokeWidth={1} />
         <text x={PAD_LEFT - 4} y={PAD_TOP + 4} textAnchor="end" fontSize="9" fill="#898781">{maxY}</text>
         <text x={PAD_LEFT - 4} y={HEIGHT - PAD_BOTTOM} textAnchor="end" fontSize="9" fill="#898781">0</text>
 
-        {/* Línea de la serie */}
-        <path d={linePath} fill="none" stroke="#2a78d6" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        {/* Línea de la serie real del paciente */}
+        <path
+          d={
+            series
+              .map((p, i) => {
+                const x = xForSeries(series.length, i, PAD_LEFT, plotWidth);
+                const y = yForScore(p.rawScore, maxY, PAD_TOP, plotHeight);
+                return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+              })
+              .join(" ")
+          }
+          fill="none"
+          stroke="#2a78d6"
+          strokeWidth={2}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
 
-        {/* Marcadores (con anillo en color de superficie) + hit target de hover */}
-        {series.map((p, i) => (
-          <g key={p.date}>
-            <circle cx={xFor(i)} cy={yFor(p.rawScore)} r={4} fill="#2a78d6" stroke="#fcfcfb" strokeWidth={2} />
-            <circle
-              cx={xFor(i)}
-              cy={yFor(p.rawScore)}
-              r={10}
-              fill="transparent"
-              onMouseEnter={() => setHoverIdx(i)}
-              onMouseLeave={() => setHoverIdx(null)}
-              style={{ cursor: "pointer" }}
-            />
-            {(i === 0 || i === series.length - 1) && (
-              <text x={xFor(i)} y={yFor(p.rawScore) - 8} textAnchor="middle" fontSize="9" fill="#52514e" fontWeight={600}>
-                {p.rawScore}
-              </text>
-            )}
-          </g>
-        ))}
+        {/* Marcadores */}
+        {series.map((p, i) => {
+          const x = xForSeries(series.length, i, PAD_LEFT, plotWidth);
+          const y = yForScore(p.rawScore, maxY, PAD_TOP, plotHeight);
+          // Color: red dot if in violation zone (trajectory)
+          const isViolating =
+            trajectoryBand && trajectoryBand[i] && p.rawScore >= trajectoryBand[i].p75;
+          return (
+            <g key={p.date}>
+              <circle
+                cx={x}
+                cy={y}
+                r={4}
+                fill={isViolating ? "#ef4444" : "#2a78d6"}
+                stroke="#fcfcfb"
+                strokeWidth={2}
+              />
+              <circle
+                cx={x}
+                cy={y}
+                r={10}
+                fill="transparent"
+                onMouseEnter={() => setHoverIdx(i)}
+                onMouseLeave={() => setHoverIdx(null)}
+                style={{ cursor: "pointer" }}
+              />
+              {(i === 0 || i === series.length - 1) && (
+                <text
+                  x={x}
+                  y={y - 8}
+                  textAnchor="middle"
+                  fontSize="9"
+                  fill="#52514e"
+                  fontWeight={600}
+                >
+                  {p.rawScore}
+                </text>
+              )}
+            </g>
+          );
+        })}
 
-        {/* Etiquetas de fecha (primera y última, para no saturar) */}
-        <text x={xFor(0)} y={HEIGHT - PAD_BOTTOM + 14} textAnchor="start" fontSize="9" fill="#898781">
+        {/* Etiquetas de fecha */}
+        <text x={xForSeries(series.length, 0, PAD_LEFT, plotWidth)} y={HEIGHT - PAD_BOTTOM + 14} textAnchor="start" fontSize="9" fill="#898781">
           {new Date(series[0].date).toLocaleDateString("es-ES")}
         </text>
-        <text x={xFor(series.length - 1)} y={HEIGHT - PAD_BOTTOM + 14} textAnchor="end" fontSize="9" fill="#898781">
+        <text x={xForSeries(series.length, series.length - 1, PAD_LEFT, plotWidth)} y={HEIGHT - PAD_BOTTOM + 14} textAnchor="end" fontSize="9" fill="#898781">
           {new Date(series[series.length - 1].date).toLocaleDateString("es-ES")}
         </text>
       </svg>
@@ -121,11 +249,12 @@ export default function PsychometricChart({ instrument, series }: PsychometricCh
           <span>
             {new Date(hovered.date).toLocaleDateString("es-ES")} — {hovered.rawScore}/{maxY}
             {hovered.severity ? ` (${hovered.severity})` : ""}
+            {trackResult && !trackResult.onTrack ? " ⚠️ fuera de trayectoria" : ""}
           </span>
         )}
       </div>
 
-      {/* Leyenda de tramos de severidad */}
+      {/* Leyenda */}
       <div className="flex flex-wrap gap-x-3 gap-y-1">
         {instrument.cutoffs.map((band, idx) => (
           <span key={`${band.severity}-${idx}`} className="flex items-center gap-1 text-[9px] text-slate-500 dark:text-slate-400">
@@ -136,6 +265,12 @@ export default function PsychometricChart({ instrument, series }: PsychometricCh
             {band.severity}
           </span>
         ))}
+        {trajectory && (
+          <span className="flex items-center gap-1 text-[9px] text-amber-600 dark:text-amber-400">
+            <span className="inline-block w-2 h-2 rounded-sm bg-amber-400 opacity-70" />
+            Banda esperada ({trajectory.severity})
+          </span>
+        )}
       </div>
     </div>
   );
