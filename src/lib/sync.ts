@@ -22,6 +22,8 @@ import {
   rowToPatient, rowToNote, rowToAppointment, rowToInvoice, rowToReport,
   rowToTemplate, rowToNotification, rowToGenogram, rowToAudit, rowToPortalToken,
   suggestionFeedbackToRow, rowToSuggestionFeedback,
+  contactTaskToRow, rowToContactTask,
+  referralAuditToRow, rowToReferralAudit,
 } from "./mappers";
 
 let syncing = false;
@@ -210,6 +212,8 @@ async function pullAll(): Promise<void> {
   // ni en `RECONCILABLE`.
   await pullTable("portal_tokens", rowToPortalToken, t => localDB.savePortalToken(t));
   await pullTable("suggestion_feedback", rowToSuggestionFeedback, f => localDB.upsertSuggestionFeedback(f));
+  await pullTable("contact_tasks", rowToContactTask, t => localDB.saveContactTask(t));
+  await pullTable("referral_audit", rowToReferralAudit, a => localDB.saveReferralAuditEntry(a));
   materializeAssessmentResults();
   await reconcileDeletions();
 }

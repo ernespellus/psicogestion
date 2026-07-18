@@ -9,13 +9,13 @@
 import {
   Patient, SessionNote, Appointment, Invoice, ClinicalReport,
   ClinicalTemplate, SystemNotification, Genogram, AuditLogEntry, PortalToken,
-  SuggestionFeedback, AppSettings, SequenceSettings,
+  SuggestionFeedback, AppSettings, SequenceSettings, ContactTask, ReferralAuditEntry,
 } from "../types";
 
 export type SyncTable =
   | "patients" | "session_notes" | "appointments" | "invoices"
   | "reports" | "templates" | "notifications" | "genograms" | "audit_logs"
-  | "portal_tokens" | "suggestion_feedback";
+  | "portal_tokens" | "suggestion_feedback" | "contact_tasks" | "referral_audit";
 
 // --- Patients ---------------------------------------------------------------
 export const patientToRow = (p: Patient) => ({
@@ -40,6 +40,7 @@ export const patientToRow = (p: Patient) => ({
   treatment_consent_date: p.treatmentConsentDate || null,
   emergency_contact: p.emergencyContact || null,
   legal_guardian: p.legalGuardian || null,
+  linked_contacts: p.linkedContacts || [],
   risk_flags: p.riskFlags || [],
   treatment_objectives: p.treatmentObjectives || [],
   initial_interview: p.initialInterview || null,
@@ -68,6 +69,7 @@ export const rowToPatient = (r: any): Patient => ({
   treatmentConsentDate: r.treatment_consent_date ?? undefined,
   emergencyContact: r.emergency_contact ?? undefined,
   legalGuardian: r.legal_guardian ?? undefined,
+  linkedContacts: r.linked_contacts ?? [],
   riskFlags: r.risk_flags ?? [],
   treatmentObjectives: r.treatment_objectives ?? [],
   initialInterview: r.initial_interview ?? undefined,
@@ -361,4 +363,68 @@ export const rowToAppSettings = (r: any): AppSettings => ({
   workDays: r.work_days ?? undefined,
   customFieldKeys: r.custom_field_keys ?? undefined,
   sequences: r.sequences ?? undefined,
+});
+
+// --- Contact tasks (PSI-28) ---------------------------------------------------
+export const contactTaskToRow = (t: ContactTask) => ({
+  id: t.id,
+  patient_id: t.patientId,
+  patient_name: t.patientName,
+  linked_contact_id: t.linkedContactId,
+  linked_contact_name: t.linkedContactName,
+  linked_contact_phone: t.linkedContactPhone || null,
+  linked_contact_email: t.linkedContactEmail || null,
+  reason: t.reason,
+  priority: t.priority,
+  status: t.status,
+  created_at: t.createdAt,
+  resolved_at: t.resolvedAt || null,
+  notes: t.notes || null,
+});
+
+export const rowToContactTask = (r: any): ContactTask => ({
+  id: r.id,
+  patientId: r.patient_id,
+  patientName: r.patient_name,
+  linkedContactId: r.linked_contact_id,
+  linkedContactName: r.linked_contact_name,
+  linkedContactPhone: r.linked_contact_phone ?? undefined,
+  linkedContactEmail: r.linked_contact_email ?? undefined,
+  reason: r.reason,
+  priority: r.priority,
+  status: r.status,
+  createdAt: r.created_at,
+  resolvedAt: r.resolved_at ?? undefined,
+  notes: r.notes ?? undefined,
+});
+
+// --- Referral audit (PSI-28) -------------------------------------------------
+export const referralAuditToRow = (a: ReferralAuditEntry) => ({
+  id: a.id,
+  patient_id: a.patientId,
+  patient_name: a.patientName,
+  recipient_name: a.recipientName,
+  recipient_role: a.recipientRole || null,
+  recipient_email: a.recipientEmail || null,
+  recipient_phone: a.recipientPhone || null,
+  reason: a.reason,
+  consent_date: a.consentDate,
+  pdf_filename: a.pdfFilename,
+  generated_by: a.generatedBy,
+  created_at: a.createdAt,
+});
+
+export const rowToReferralAudit = (r: any): ReferralAuditEntry => ({
+  id: r.id,
+  patientId: r.patient_id,
+  patientName: r.patient_name,
+  recipientName: r.recipient_name,
+  recipientRole: r.recipient_role ?? undefined,
+  recipientEmail: r.recipient_email ?? undefined,
+  recipientPhone: r.recipient_phone ?? undefined,
+  reason: r.reason,
+  consentDate: r.consent_date,
+  pdfFilename: r.pdf_filename,
+  generatedBy: r.generated_by,
+  createdAt: r.created_at,
 });

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken, SuggestionFeedback } from "../types";
+import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken, SuggestionFeedback, ContactTask, ReferralAuditEntry } from "../types";
 
 // Key for storage
 const STORAGE_KEYS = {
@@ -23,6 +23,8 @@ const STORAGE_KEYS = {
   PORTAL_TOKENS: "psico_portal_tokens",
   MATERIALIZED_ASSESSMENTS: "psico_materialized_assessments",
   SUGGESTION_FEEDBACK: "psico_suggestion_feedback",
+  CONTACT_TASKS: "psico_contact_tasks",
+  REFERRAL_AUDIT: "psico_referral_audit",
 };
 
 // Operación pendiente de sincronizar con Supabase (modo offline-first).
@@ -599,6 +601,7 @@ class LocalDB {
 
   // Compara la puntuación de evolución con la nota anterior del paciente y
   // registra una notificación de sistema si hay un descenso significativo.
+  // También crea ContactTask para cada contacto vinculado con consentimiento (PSI-28).
   private checkClinicalDecline(note: SessionNote, allNotes: SessionNote[]): void {
     const DECLINE_THRESHOLD = 3;
     const previous = allNotes
@@ -622,6 +625,24 @@ class LocalDB {
       status: "pending",
     });
     this.set(STORAGE_KEYS.NOTIFICATIONS, notifs);
+
+    // PSI-28: crear tarea de contacto para cada profesional con consentimiento
+    if (patient?.linkedContacts?.length) {
+      patient.linkedContacts.forEach((lc, idx) => {
+        if (lc.consentForSharing?.granted) {
+          this.createContactTask({
+            patientId: patient.id,
+            patientName: patient.name,
+            linkedContactId: String(idx),
+            linkedContactName: lc.name,
+            linkedContactPhone: lc.phone,
+            linkedContactEmail: lc.email,
+            reason: "psychometric_decline",
+            priority: "high",
+          });
+        }
+      });
+    }
   }
 
   deleteSessionNote(id: string): void {
@@ -753,6 +774,32 @@ class LocalDB {
       list.push(notif);
     }
     this.set(STORAGE_KEYS.NOTIFICATIONS, list);
+
+    // PSI-28: cuando llega una notificación de riesgo clínico (creada por el
+    // servidor tras detectar PHQ-9 ítem 9 positivo), crear tareas de contacto
+    // para todos los profesionales asociados con consentimiento de compartición.
+    if (notif.type === "clinical_risk") {
+      const patient = this.getPatients().find(
+        p => p.name === notif.recipientName || p.id === notif.recipientName
+      );
+      if (patient?.linkedContacts?.length) {
+        patient.linkedContacts.forEach((lc, idx) => {
+          if (lc.consentForSharing?.granted) {
+            this.createContactTask({
+              patientId: patient.id,
+              patientName: patient.name,
+              linkedContactId: String(idx),
+              linkedContactName: lc.name,
+              linkedContactPhone: lc.phone,
+              linkedContactEmail: lc.email,
+              reason: "phq9_item9",
+              priority: "high",
+            });
+          }
+        });
+      }
+    }
+
     this.enqueue("notifications", "upsert", notif.id);
     return notif;
   }
@@ -1005,6 +1052,157 @@ class LocalDB {
     const feedbacks = this.getSuggestionFeedback().filter(f => f.id !== entry.id);
     feedbacks.unshift(entry);
     this.set(STORAGE_KEYS.SUGGESTION_FEEDBACK, feedbacks);
+  }
+
+  // -------------------------------------------------------------------------
+  // Contact tasks — tareas de contacto con profesionales asociados (PSI-28)
+  // -------------------------------------------------------------------------
+
+  getContactTasks(): ContactTask[] {
+    return this.get<ContactTask[]>(STORAGE_KEYS.CONTACT_TASKS, []);
+  }
+
+  /** Tareas pendientes de un paciente concreto (PSI-28). */
+  getContactTasksByPatient(patientId: string): ContactTask[] {
+    return this.getContactTasks().filter(t => t.patientId === patientId);
+  }
+
+  /** Todas las tareas pendientes (PSI-28) ordenadas por prioridad y fecha. */
+  getPendingContactTasks(): ContactTask[] {
+    return this.getContactTasks()
+      .filter(t => t.status === "pending")
+      .sort((a, b) => {
+        if (a.priority !== b.priority) return a.priority === "high" ? -1 : 1;
+        return a.createdAt.localeCompare(b.createdAt);
+      });
+  }
+
+  /** Crea una tarea de contacto con un profesional (PSI-28).
+   *  Idempotente: si ya existe una tarea pendiente para el mismo paciente,
+   *  contacto y razón, no crea duplicado. */
+  createContactTask(params: Omit<ContactTask, "id" | "status" | "createdAt" | "resolvedAt">): ContactTask | null {
+    const existing = this.getContactTasks().some(
+      t => t.patientId === params.patientId &&
+           t.linkedContactId === params.linkedContactId &&
+           t.reason === params.reason &&
+           t.status === "pending"
+    );
+    if (existing) return null;
+
+    const task: ContactTask = {
+      ...params,
+      id: `ct-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    const tasks = this.getContactTasks();
+    tasks.unshift(task);
+    this.set(STORAGE_KEYS.CONTACT_TASKS, tasks);
+    this.enqueue("contact_tasks", "upsert", task.id);
+    return task;
+  }
+
+  /** Resuelve una tarea de contacto (PSI-28). */
+  resolveContactTask(taskId: string, notes?: string): void {
+    const tasks = this.getContactTasks();
+    const idx = tasks.findIndex(t => t.id === taskId);
+    if (idx < 0) return;
+    tasks[idx] = { ...tasks[idx], status: "contacted", resolvedAt: new Date().toISOString(), notes };
+    this.set(STORAGE_KEYS.CONTACT_TASKS, tasks);
+    this.enqueue("contact_tasks", "upsert", taskId);
+  }
+
+  /** Descarta una tarea de contacto (PSI-28). */
+  dismissContactTask(taskId: string): void {
+    const tasks = this.getContactTasks();
+    const idx = tasks.findIndex(t => t.id === taskId);
+    if (idx < 0) return;
+    tasks[idx] = { ...tasks[idx], status: "dismissed", resolvedAt: new Date().toISOString() };
+    this.set(STORAGE_KEYS.CONTACT_TASKS, tasks);
+    this.enqueue("contact_tasks", "upsert", taskId);
+  }
+
+  /** Upsert de contact task (usado por el pull de sync). */
+  saveContactTask(task: ContactTask): void {
+    const tasks = this.getContactTasks();
+    const idx = tasks.findIndex(t => t.id === task.id);
+    if (idx >= 0) {
+      tasks[idx] = task;
+    } else {
+      tasks.unshift(task);
+    }
+    this.set(STORAGE_KEYS.CONTACT_TASKS, tasks);
+  }
+
+  /** Upsert de referral audit entry (usado por el pull de sync). */
+  saveReferralAuditEntry(entry: ReferralAuditEntry): void {
+    const entries = this.getReferralAudit();
+    const idx = entries.findIndex(e => e.id === entry.id);
+    if (idx >= 0) {
+      entries[idx] = entry;
+    } else {
+      entries.unshift(entry);
+    }
+    this.set(STORAGE_KEYS.REFERRAL_AUDIT, entries);
+  }
+
+  // -------------------------------------------------------------------------
+  // PHQ-9 item 9 — riesgo de suicidio (PSI-26 + PSI-28)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Verifica si el ítem 9 del PHQ-9 (ideación suicida) es positivo y crea
+   * tareas de contacto para profesionales con consentimiento (PSI-28).
+   * Se invoca desde el endpoint de portal tras recibir un assessment.
+   * @param patientId  ID del paciente
+   * @param item9Score puntuación del ítem 9 (0=None, 1=Few days, 2=More than half, 3=Nearly every day)
+   */
+  checkPhq9Item9Risk(patientId: string, item9Score: number): void {
+    if (item9Score <= 0) return;
+    const patient = this.getPatients().find(p => p.id === patientId);
+    if (!patient?.linkedContacts?.length) return;
+
+    patient.linkedContacts.forEach((lc, idx) => {
+      if (lc.consentForSharing?.granted) {
+        this.createContactTask({
+          patientId: patient.id,
+          patientName: patient.name,
+          linkedContactId: String(idx),
+          linkedContactName: lc.name,
+          linkedContactPhone: lc.phone,
+          linkedContactEmail: lc.email,
+          reason: "phq9_item9",
+          priority: "high",
+        });
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Referral audit — registro de derivaciones enviadas (PSI-28)
+  // -------------------------------------------------------------------------
+
+  getReferralAudit(): ReferralAuditEntry[] {
+    return this.get<ReferralAuditEntry[]>(STORAGE_KEYS.REFERRAL_AUDIT, []);
+  }
+
+  /** Auditoría de derivaciones de un paciente concreto (PSI-28). */
+  getReferralAuditByPatient(patientId: string): ReferralAuditEntry[] {
+    return this.getReferralAudit().filter(r => r.patientId === patientId);
+  }
+
+  /** Registra una derivación enviada (PSI-28). */
+  addReferralAuditEntry(entry: Omit<ReferralAuditEntry, "id" | "createdAt">): ReferralAuditEntry {
+    const audit: ReferralAuditEntry = {
+      ...entry,
+      id: `ra-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+      createdAt: new Date().toISOString(),
+    };
+    const entries = this.getReferralAudit();
+    entries.unshift(audit);
+    this.set(STORAGE_KEYS.REFERRAL_AUDIT, entries);
+    this.enqueue("referral_audit", "upsert", audit.id);
+    return audit;
   }
 }
 

@@ -152,11 +152,68 @@ export interface PatientDiagnosis {
   isPrimary?: boolean; // diagnóstico principal (para informes de prórroga)
 }
 
-// Persona de contacto vinculada al paciente (emergencias o tutor legal de menores).
+// Persona de contacto vinculada al paciente (emergencias, tutor legal de menores,
+// o profesional asociado: psiquiatra, médico de cabecera…). ADR-13: se extiende
+// con role/email para soportar la gestión de derivación sin crear entidad paralela.
 export interface LinkedContact {
   name: string;
   phone: string;
   relationship?: string; // p. ej. "Madre", "Cónyuge"
+  // Profesional asociado (psiquiatra, médico de cabecera, tutor…)
+  role?: string;
+  email?: string;
+  // Consentimiento de compartición de datos con este tercero concreto (ADR-13).
+  // Sin este consentimiento no puede generarse una derivación a este contacto.
+  consentForSharing?: {
+    granted: boolean;
+    date: string; // ISO timestamp
+  };
+}
+
+/**
+ * Tarea prioritaria de contacto con un profesional asociado (PSI-28).
+ * Se crea automáticamente cuando hay alerta clínica (deterioro psicométrico,
+ * PHQ-9 ítem 9 positivo, o bandera roja) y existe un contacto vinculado.
+ */
+export interface ContactTask {
+  id: string;
+  patientId: string;
+  patientName: string;
+  // El profesional asociado al que hay que contactar
+  linkedContactId: string; // índice en Patient.linkedContacts
+  linkedContactName: string;
+  linkedContactPhone?: string;
+  linkedContactEmail?: string;
+  reason: "psychometric_decline" | "phq9_item9" | "clinical_risk";
+  priority: "high" | "normal";
+  status: "pending" | "contacted" | "dismissed";
+  createdAt: string; // ISO
+  resolvedAt?: string; // ISO
+  notes?: string; // notas opcionales del clínico tras el contacto
+}
+
+/**
+ * Registro de auditoría de una derivación enviada (PSI-28).
+ * Cada vez que se genera un informe de derivación PDF, se registra aquí.
+ */
+export interface ReferralAuditEntry {
+  id: string;
+  patientId: string;
+  patientName: string;
+  // Nombre y datos del profesional destinatario en el momento del envío
+  recipientName: string;
+  recipientRole?: string;
+  recipientEmail?: string;
+  recipientPhone?: string;
+  // Motivo de la derivación (texto libre)
+  reason: string;
+  // Consentimiento: fecha ISO en que el paciente consintió compartir datos con este tercero
+  consentDate: string;
+  // Referencia al PDF (nombre del archivo generado)
+  pdfFilename: string;
+  // Profesional que generó la derivación (nombre, no se明清 por ser usuario único)
+  generatedBy: string;
+  createdAt: string; // ISO
 }
 
 // Objetivo del plan de tratamiento, con seguimiento de estado.
@@ -211,6 +268,9 @@ export interface Patient {
   // Contacto de emergencia (relevante en salud mental) y tutor legal (menores).
   emergencyContact?: LinkedContact;
   legalGuardian?: LinkedContact;
+  // Profesionales asociados (psiquiatra, médico de cabecera, tutor…) — ADR-13.
+  // Cada entrada puede tener consentimiento de compartición independiente.
+  linkedContacts?: LinkedContact[];
   // Alertas de riesgo clínico activas (ver RISK_FLAGS), visibles en cabecera.
   riskFlags?: string[];
   // Plan de tratamiento: objetivos con seguimiento de estado.

@@ -164,6 +164,51 @@ alter table patients add column if not exists legal_guardian             jsonb;
 alter table patients add column if not exists risk_flags                 jsonb not null default '[]'::jsonb;
 alter table patients add column if not exists treatment_objectives       jsonb not null default '[]'::jsonb;
 alter table patients add column if not exists initial_interview          jsonb;
+alter table patients add column if not exists linked_contacts           jsonb not null default '[]'::jsonb;
+
+-- =============================================================================
+-- CONTACT TASKS — tareas de contacto con profesionales asociados (PSI-28)
+-- =============================================================================
+create table if not exists contact_tasks (
+  id                    text primary key default gen_random_uuid()::text,
+  owner_id              uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  patient_id            text not null references patients(id) on delete cascade,
+  patient_name          text not null,
+  linked_contact_id     text not null, -- índice en Patient.linkedContacts
+  linked_contact_name   text not null,
+  linked_contact_phone  text,
+  linked_contact_email  text,
+  reason                text not null check (reason in ('psychometric_decline','phq9_item9','clinical_risk')),
+  priority              text not null check (priority in ('high','normal')) default 'normal',
+  status                text not null check (status in ('pending','contacted','dismissed')) default 'pending',
+  created_at            timestamptz not null default now(),
+  resolved_at           timestamptz,
+  notes                 text
+);
+create index if not exists idx_ct_owner on contact_tasks(owner_id, created_at desc);
+create index if not exists idx_ct_patient on contact_tasks(owner_id, patient_id);
+create index if not exists idx_ct_status on contact_tasks(owner_id, status);
+
+-- =============================================================================
+-- REFERRAL AUDIT — auditoría de informes de derivación enviados (PSI-28)
+-- =============================================================================
+create table if not exists referral_audit (
+  id              text primary key default gen_random_uuid()::text,
+  owner_id        uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  patient_id      text not null references patients(id) on delete cascade,
+  patient_name   text not null,
+  recipient_name text not null,
+  recipient_role text,
+  recipient_email text,
+  recipient_phone text,
+  reason         text not null,
+  consent_date   timestamptz not null,
+  pdf_filename   text not null,
+  generated_by   text not null,
+  created_at     timestamptz not null default now()
+);
+create index if not exists idx_ra_owner on referral_audit(owner_id, created_at desc);
+create index if not exists idx_ra_patient on referral_audit(owner_id, patient_id);
 
 -- =============================================================================
 -- NOTAS CLÍNICAS (SOAP / texto libre) — categoría especial
@@ -429,7 +474,7 @@ begin
   foreach t in array array[
     'app_settings','patients','session_notes','appointments','invoices',
     'reports','templates','notifications','genograms','audit_logs','portal_tokens',
-    'suggestion_feedback'
+    'suggestion_feedback','contact_tasks','referral_audit'
   ] loop
     execute format('alter table %I enable row level security;', t);
     execute format('drop policy if exists owner_all on %I;', t);
@@ -461,6 +506,10 @@ create policy owner_all on audit_logs
 create policy owner_all on portal_tokens
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 create policy owner_all on suggestion_feedback
+  for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy owner_all on contact_tasks
+  for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy owner_all on referral_audit
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 
 -- =============================================================================

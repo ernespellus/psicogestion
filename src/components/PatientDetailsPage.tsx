@@ -50,6 +50,9 @@ import ProfileCard from "./patient-details/ProfileCard";
 import TreatmentPlan from "./patient-details/TreatmentPlan";
 import DiagnosticsPanel from "./patient-details/DiagnosticsPanel";
 import GenogramShortcut from "./patient-details/GenogramShortcut";
+import LinkedContactsManager from "./patient-details/LinkedContactsManager";
+import ContactTasksPanel from "./patient-details/ContactTasksPanel";
+import ReferralReportModal from "./patient-details/ReferralReportModal";
 import SessionModal from "./patient-details/SessionModal";
 import ScheduleModal from "./patient-details/ScheduleModal";
 import DeleteEvaluationModal from "./patient-details/DeleteEvaluationModal";
@@ -139,6 +142,7 @@ export default function PatientDetailsPage({
   const [exporting, setExporting] = useState(false);
   const [rgpdMsg, setRgpdMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [showReferralReportModal, setShowReferralReportModal] = useState(false);
   const [activeAppForNote, setActiveAppForNote] = useState<Appointment | null>(null);
   const [showAnonymizeConfirm, setShowAnonymizeConfirm] = useState(false);
   const [anonymizeInput, setAnonymizeInput] = useState("");
@@ -1279,6 +1283,19 @@ export default function PatientDetailsPage({
                 onOpenGenogram={() => setActiveSubTab("genograma")}
               />
 
+              {/* Profesionales vinculados (PSI-28) */}
+              <LinkedContactsManager
+                patient={patient}
+                onPatientUpdated={(p) => { setPatient(p); onPatientUpdated(); }}
+                onGenerateReferral={() => setShowReferralReportModal(true)}
+              />
+
+              {/* Tareas de contacto con profesionales (PSI-28) */}
+              <ContactTasksPanel
+                patientId={patient.id}
+                onTasksChanged={() => { /* state managed by localDB */ }}
+              />
+
             </div>
 
             {/* Central & Right Columns: Session Notes Table & Evaluations Table */}
@@ -2096,6 +2113,15 @@ export default function PatientDetailsPage({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Informe de derivación (PSI-28) */}
+      {showReferralReportModal && patient && (
+        <ReferralReportModal
+          patient={patient}
+          contacts={patient.linkedContacts || []}
+          onClose={() => setShowReferralReportModal(false)}
+        />
       )}
 
     </div>
