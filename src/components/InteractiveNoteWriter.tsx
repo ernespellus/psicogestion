@@ -4,9 +4,11 @@
  */
 
 import React, { useState, useEffect, useRef } from "react";
-import { Sparkles, Brain, Cpu, Clock, CheckCircle, Mic, MicOff, Search, Book, HelpCircle, Plus, X, Tag, AlertTriangle } from "lucide-react";
+import { Sparkles, Brain, Cpu, Clock, CheckCircle, Mic, MicOff, Search, Book, HelpCircle, Plus, X, Tag, AlertTriangle, FileText, Loader } from "lucide-react";
 import { localDB } from "../utils/localDB";
 import { apiFetch } from "../lib/api";
+import { structureNote } from "../lib/structureNoteApi";
+import { getSoapTemplate } from "../utils/soapTemplate";
 import { searchCIE11, CIE11Diagnosis, CIE11_DIAGNOSES } from "../utils/cie11";
 
 interface InteractiveNoteWriterProps {
@@ -17,6 +19,8 @@ interface InteractiveNoteWriterProps {
   id?: string;
   /** Si es false/undefined, el autocompletado IA se desactiva (RGPD: sin consentimiento no se envían notas a Gemini). */
   aiConsent?: boolean;
+  /** ID del paciente (necesario para verificar aiProcessingConsent server-side en estructura SOAP). */
+  patientId?: string;
 }
 
 export default function InteractiveNoteWriter({
@@ -26,8 +30,11 @@ export default function InteractiveNoteWriter({
   className = "",
   id = "note-writer",
   aiConsent = false,
+  patientId,
 }: InteractiveNoteWriterProps) {
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [isStructuring, setIsStructuring] = useState(false);
+  const [structureError, setStructureError] = useState("");
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [isAiMode, setIsAiMode] = useState(true); // Default to both ML & AI on
@@ -301,6 +308,39 @@ export default function InteractiveNoteWriter({
     }, 50);
   };
 
+  // Estructurar texto en formato SOAP (PSI-30): llama a Gemini si hay consentimiento,
+  // si no ofrece la plantilla SOAP local. El resultado siempre es borrador editable.
+  const handleStructureSoap = async () => {
+    if (!value.trim()) {
+      setStructureError("Escribe o dicta algo antes de estructurar.");
+      return;
+    }
+    setStructureError("");
+
+    if (aiConsent && patientId) {
+      setIsStructuring(true);
+      try {
+        const structured = await structureNote(patientId, value);
+        if (structured) {
+          onChange(structured);
+        } else {
+          // Sin consentimiento o error → fallback local
+          onChange(getSoapTemplate());
+          setStructureError("Sin consentimiento de IA — plantilla SOAP local aplicada.");
+        }
+      } catch {
+        setStructureError("Error al estructurar con IA. Usa la plantilla SOAP local.");
+        onChange(getSoapTemplate());
+      } finally {
+        setIsStructuring(false);
+      }
+    } else {
+      // Sin consentimiento: ofrecer plantilla local
+      onChange(getSoapTemplate());
+      setStructureError("Sin consentimiento de IA — plantilla SOAP local aplicada.");
+    }
+  };
+
   return (
     <div className={`flex flex-col space-y-2.5 w-full font-sans ${className}`}>
       
@@ -395,6 +435,32 @@ export default function InteractiveNoteWriter({
             <Brain className="h-3 w-3" />
             <span>IA</span>
           </button>
+
+          {/* SOAP Structure Button (PSI-30) */}
+          {value.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={handleStructureSoap}
+              disabled={isStructuring}
+              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[9px] font-bold uppercase border cursor-pointer transition-all ${
+                isStructuring
+                  ? "bg-violet-200 dark:bg-violet-900/40 text-violet-400 border-violet-300 dark:border-violet-700 cursor-wait"
+                  : "bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 border-violet-200 dark:border-violet-800/80 hover:bg-violet-100 dark:hover:bg-violet-900/40"
+              }`}
+              title={
+                aiConsent && patientId
+                  ? "Estructurar el texto en formato SOAP con IA (borrador editable)"
+                  : "Sin consentimiento IA — aplicar plantilla SOAP local"
+              }
+            >
+              {isStructuring ? (
+                <Loader className="h-3 w-3 animate-spin" />
+              ) : (
+                <FileText className="h-3 w-3" />
+              )}
+              <span>{isStructuring ? "Estructurando..." : "SOAP"}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -495,6 +561,13 @@ export default function InteractiveNoteWriter({
         <div className="p-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-250 dark:border-amber-900/30 rounded text-[11px] text-amber-600 dark:text-amber-400 flex items-start gap-1.5">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>{dictationError}</span>
+        </div>
+      )}
+
+      {structureError && (
+        <div className="p-2 bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-900/30 rounded text-[11px] text-violet-600 dark:text-violet-400 flex items-start gap-1.5">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>{structureError}</span>
         </div>
       )}
 

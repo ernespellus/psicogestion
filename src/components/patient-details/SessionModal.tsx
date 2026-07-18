@@ -220,6 +220,7 @@ export default function SessionModal({
               onChange={(text) => setNewSession({ ...newSession, content: text })}
               placeholder="Comienza a redactar las notas de la evolución clínica..."
               aiConsent={patient?.aiProcessingConsent === true}
+              patientId={patient.id}
             />
           </div>
 

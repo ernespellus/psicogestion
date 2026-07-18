@@ -395,6 +395,84 @@ Además, proporciona:
   }
 });
 
+// 3d. Estructurar nota dictada en formato SOAP (PSI-30).
+// Recibe SOLO texto ya transcrito localmente (nunca audio) y devuelve la nota
+// estructurada en SOAP. El resultado es siempre un BORRADOR EDITABLE — jamás
+// se persiste sin revisión del clínico.
+// Verificación server-side del consentimiento (RGPD, base legal) — patrón PSI-22.
+app.post("/api/gemini/structure-note", requireAuth, async (req, res) => {
+  const { patientId, rawText } = req.body as { patientId?: string; rawText?: string };
+
+  if (!patientId || typeof patientId !== "string") {
+    return res.status(400).json({ error: "patientId requerido", code: "NO_PATIENT_ID" });
+  }
+  if (!rawText || typeof rawText !== "string") {
+    return res.status(400).json({ error: "rawText requerido", code: "NO_RAW_TEXT" });
+  }
+  if (rawText.length > 50000) {
+    return res.status(400).json({ error: "Texto demasiado largo (máx. 50.000 caracteres)", code: "TEXT_TOO_LONG" });
+  }
+
+  // Verificación server-side del consentimiento (RGPD, base legal).
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  const { data: patient, error: patientError } = await supabaseAdmin
+    .from("patients")
+    .select("ai_processing_consent")
+    .eq("id", patientId)
+    .eq("owner_id", (req as any).userId)
+    .single();
+  if (patientError || !patient) {
+    return res.status(404).json({ error: "Paciente no encontrado", code: "PATIENT_NOT_FOUND" });
+  }
+  if (patient.ai_processing_consent !== true) {
+    return res.status(403).json({
+      error: "El paciente no ha otorgado consentimiento para el procesamiento de sus datos con IA.",
+      code: "NO_AI_CONSENT",
+    });
+  }
+
+  const prompt = `Eres un asistente de estructuración clínica para psicólogos. Recibirás un texto transcrito por voz (dictado clínico) y debes devolverlo estructurado en formato SOAP (Subjective, Objective, Assessment, Plan) en español clínico formal.
+
+## Formato de salida
+Devuelve ÚNICAMENTE el texto ya reescrito y organizado en las cuatro secciones SOAP. No añadas explicaciones, comentarios ni texto fuera del formato. Cada sección debe tener su encabezamiento en mayúsculas y una línea en blanco después.
+
+## Secciones
+- **S — SUBJETIVO**: lo que el paciente reporta, siente, percibe o comunica. Estado de ánimo global que refere el paciente. Cambios o eventos significativos desde la última sesión que el paciente menciona.
+- **O — OBJETIVO**: lo que el terapeuta observa objetivamente en sesión. Conducta verbal y no verbal, contenido temático relevante, respuestas emocionales, lenguaje corporal, calidad de la comunicación.
+- **A — EVALUACIÓN / ASUNCIÓN**: análisis clínico del terapeuta sobre el proceso. Funcionamiento actual, hipótesis(s) de trabajo, factores de mantenimiento, alianza terapéutica, evaluación de objetivos.
+- **P — PLAN**: acuerdos para la siguiente sesión, técnicas a trabajar, tarea entre sesiones si se ha acordado,recordatorios al paciente.
+
+## Reglas
+- Mantén el contenido Clínico real del texto original; solo reorganízalo.
+- Si una sección no tiene contenido suficiente, escribe una línea guía breve en español que ayude al clínico a completar.
+- Usa terminología clínica precisa en español.
+- NO inventes datos ni información que no esté en el texto original.
+- El resultado es un BORRADOR EDITABLE, no un documento final.
+
+## Texto original (transcripción por voz):
+"""
+${rawText}
+"""`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: prompt,
+      config: {
+        systemInstruction:
+          "Eres un asistente de estructuración clínica. Devuelve exclusivamente el texto reorganizado en formato SOAP. Sé preciso, clínico y breve. El resultado es un borrador editable, no un documento final.",
+      },
+    });
+    const structuredText = (response.text || "").trim();
+    res.json({ structuredText, usedAI: true });
+  } catch (error: any) {
+    console.error("Gemini structure-note failed:", redactError(error));
+    res.status(500).json({ error: "Fallo al estructurar la nota con la IA.", code: "AI_STRUCTURE_FAILED" });
+  }
+});
+
 // 4. Revisión de retención de datos (RGPD / Ley 41/2002) — NO destructiva.
 // Devuelve la lista de pacientes dados de baja cuya antigüedad supera la
 // retención configurada, para que el profesional los revise/anonimice a mano.
