@@ -10,12 +10,14 @@ import {
   Patient, SessionNote, Appointment, Invoice, ClinicalReport,
   ClinicalTemplate, SystemNotification, Genogram, AuditLogEntry, PortalToken,
   SuggestionFeedback, AppSettings, SequenceSettings, ContactTask, ReferralAuditEntry,
+  EmaEntry,
 } from "../types";
 
 export type SyncTable =
   | "patients" | "session_notes" | "appointments" | "invoices"
   | "reports" | "templates" | "notifications" | "genograms" | "audit_logs"
-  | "portal_tokens" | "suggestion_feedback" | "contact_tasks" | "referral_audit";
+  | "portal_tokens" | "suggestion_feedback" | "contact_tasks" | "referral_audit"
+  | "ema_entries";
 
 // --- Patients ---------------------------------------------------------------
 export const patientToRow = (p: Patient) => ({
@@ -38,6 +40,9 @@ export const patientToRow = (p: Patient) => ({
   ai_processing_consent_date: p.aiProcessingConsentDate || null,
   treatment_consent: p.treatmentConsent ?? false,
   treatment_consent_date: p.treatmentConsentDate || null,
+  ema_consent: p.emaConsent ?? false,
+  ema_consent_date: p.emaConsentDate || null,
+  ema_config: p.emaConfig || null,
   emergency_contact: p.emergencyContact || null,
   legal_guardian: p.legalGuardian || null,
   linked_contacts: p.linkedContacts || [],
@@ -67,6 +72,9 @@ export const rowToPatient = (r: any): Patient => ({
   aiProcessingConsentDate: r.ai_processing_consent_date ?? undefined,
   treatmentConsent: r.treatment_consent ?? false,
   treatmentConsentDate: r.treatment_consent_date ?? undefined,
+  emaConsent: r.ema_consent ?? false,
+  emaConsentDate: r.ema_consent_date ?? undefined,
+  emaConfig: r.ema_config ?? undefined,
   emergencyContact: r.emergency_contact ?? undefined,
   legalGuardian: r.legal_guardian ?? undefined,
   linkedContacts: r.linked_contacts ?? [],
@@ -426,5 +434,28 @@ export const rowToReferralAudit = (r: any): ReferralAuditEntry => ({
   consentDate: r.consent_date,
   pdfFilename: r.pdf_filename,
   generatedBy: r.generated_by,
+  createdAt: r.created_at,
+});
+
+// --- EMA entries (PSI-34) ----------------------------------------------------
+export const emaEntryToRow = (e: EmaEntry) => ({
+  id: e.id,
+  patient_id: e.patientId,
+  date: e.date,
+  mood: e.mood,
+  sleep: e.sleep ?? null,
+  anxiety: e.anxiety ?? null,
+  free_text: e.freeText ?? null,
+  created_at: e.createdAt,
+});
+
+export const rowToEmaEntry = (r: any): EmaEntry => ({
+  id: r.id,
+  patientId: r.patient_id,
+  date: r.date,
+  mood: r.mood,
+  sleep: r.sleep ?? undefined,
+  anxiety: r.anxiety ?? undefined,
+  freeText: r.free_text ?? undefined,
   createdAt: r.created_at,
 });

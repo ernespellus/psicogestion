@@ -1,4 +1,20 @@
 
+## 2026-07-18 — PSI-34: EMA — Ecological Momentary Assessment
+
+- **Tabla Supabase** `ema_entries` (id, owner_id, patient_id, date YYYY-MM-DD, mood 1-10, sleep numeric, anxiety 1-10, free_text, created_at) + `unique(patient_id, date)` constraint + RLS policy
+- **Tabla Supabase**: columnas `ema_consent`, `ema_consent_date`, `ema_config jsonb` en `patients` (migración idempotente)
+- **Tipos** (`src/types.ts`): `EmaItemType`, `EmaItem`, `EmaConfig`, `EmaEntry`, `EmaStreakAlert`, `BriefingEma`; añadidos `emaConsent`, `emaConsentDate`, `emaConfig` a `Patient`; `ema_streak_alert` a `SystemNotificationType`
+- **Mappers** (`src/lib/mappers.ts`): `patientToRow`/`rowToPatient` incluyen EMA; `emaEntryToRow`/`rowToEmaEntry`; `ema_entries` en `SyncTable`
+- **localDB** (`src/utils/localDB.ts`): `getEmaEntries(patientId)`, `getAllEmaEntries()`, `saveEmaEntry()` con enqueue para sync
+- **Sync** (`src/lib/sync.ts`): `buildRow` case para `ema_entries`; `pullTable` en `pullAll` para EMA
+- **Lógica pura** (`src/utils/ema.ts`): `isBadDay()`, `countBadStreak()`, `buildEmaStreakAlert()`, `getWeekEntries()`, `getEmaEventMarkers()`, `buildDefaultEmaItems()`; `DEFAULT_EMA_CONFIG` con umbral ánimo ≤4, ansiedad ≥7, streak 3 días
+- **Server endpoints**: `POST /api/portal/ema` (activar + guardar consent), `GET /api/portal/ema/:token` (config pública), `POST /api/portal/ema/:token` (claim atómico + insert/upsert idempotente)
+- **Portal** (`src/portal/EmaView.tsx`): check-in diario 30s (ánimo 1-10, sueño, ansiedad 1-10, nota libre), routing `purpose:"ema"` en `PortalApp.tsx`
+- **Panel ficha** (`src/components/patient-details/EmaPanel.tsx`): activa/configura EMA con umbral personalizable, mini-chart semanal (barras color por nivel), streak badge rojo, botón reenviar enlace
+- **Briefing** (`src/utils/briefing.ts`): `BriefingEma`接口 + `buildBriefing` incluye EMA; `SessionBriefing.tsx` renderiza sección EMA con badges streak y media de ánimo
+- **Tests** (`src/utils/ema.test.ts`): 14 tests cubriendo isBadDay, countBadStreak, buildEmaStreakAlert, getWeekEntries, getEmaEventMarkers, buildDefaultEmaItems
+- 419 tests verdes, lint/build limpios
+
 ## 2026-07-18 — PSI-33: Predicción de abandono terapéutico
 
 - Implementado: `calculateAbandonmentRisk()` en `src/utils/abandonmentRisk.ts`

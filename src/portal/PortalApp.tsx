@@ -14,12 +14,14 @@
 import { useEffect, useState } from "react";
 import AppointmentView from "./AppointmentView";
 import AssessmentView from "./AssessmentView";
+import EmaView from "./EmaView";
 
 type RouteState =
   | { kind: "loading" }
   | { kind: "unavailable" } // used / expired / not_found / 503 / error de red: mensaje único amable
   | { kind: "appointment" }
-  | { kind: "assessment" };
+  | { kind: "assessment" }
+  | { kind: "ema" };
 
 function getTokenFromPath(): string {
   // Espera rutas /p/:token
@@ -47,9 +49,9 @@ export default function PortalApp() {
           setRoute({ kind: "assessment" });
         } else if (resp.ok && body.state === "valid" && body.purpose === "appointment_confirm") {
           setRoute({ kind: "appointment" });
+        } else if (resp.ok && body.state === "valid" && body.purpose === "ema") {
+          setRoute({ kind: "ema" });
         } else {
-          // Estado no válido, o un `purpose` futuro aún no soportado por esta
-          // página (p. ej. "ema"/"consent" de PSI-34/37): mensaje único amable.
           setRoute({ kind: "unavailable" });
         }
       } catch {
@@ -76,6 +78,7 @@ export default function PortalApp() {
 
         {route.kind === "appointment" && <AppointmentView token={token} />}
         {route.kind === "assessment" && <AssessmentView token={token} />}
+        {route.kind === "ema" && <EmaView token={token} />}
       </div>
     </div>
   );

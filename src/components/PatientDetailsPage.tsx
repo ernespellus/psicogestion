@@ -54,6 +54,7 @@ import GenogramShortcut from "./patient-details/GenogramShortcut";
 import LinkedContactsManager from "./patient-details/LinkedContactsManager";
 import ContactTasksPanel from "./patient-details/ContactTasksPanel";
 import ReferralReportModal from "./patient-details/ReferralReportModal";
+import EmaPanel from "./patient-details/EmaPanel";
 import SessionModal from "./patient-details/SessionModal";
 import ScheduleModal from "./patient-details/ScheduleModal";
 import DeleteEvaluationModal from "./patient-details/DeleteEvaluationModal";
@@ -1295,6 +1296,13 @@ export default function PatientDetailsPage({
               <ContactTasksPanel
                 patientId={patient.id}
                 onTasksChanged={() => { /* state managed by localDB */ }}
+              />
+
+              {/* EMA: diario entre sesiones (PSI-34) */}
+              <EmaPanel
+                patient={patient}
+                appointments={appointments}
+                onActivated={() => { /* state managed by localDB + sync */ }}
               />
 
             </div>

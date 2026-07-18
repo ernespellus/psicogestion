@@ -12,8 +12,9 @@
 // descifrado / no hay nota) como parámetro, igual que hace `PatientDetailsPage`
 // con `decryptText` antes de pintar.
 
-import { Patient, SessionNote, Invoice, PastEvaluation, TreatmentObjective } from "../types";
+import { Patient, SessionNote, Invoice, PastEvaluation, TreatmentObjective, EmaEntry, EmaConfig } from "../types";
 import { isEvaluationOverdue, sortPendingEvaluations } from "./evaluations";
+import { countBadStreak, getWeekEntries } from "./ema";
 
 // Mismo umbral que `localDB.checkClinicalDecline` (PSI-15): caída de >= 3
 // puntos de evolución entre sesiones consecutivas dispara la alerta.
@@ -54,6 +55,14 @@ export interface BriefingAlerts {
   unpaidInvoices: Invoice[];
 }
 
+/** Resumen de EMA para el briefing: entradas de la semana y alerta de streak. */
+export interface BriefingEma {
+  weekEntries: EmaEntry[];       // hasta 7 entradas orden ascendente
+  streakDays: number;            // días consecutivos malos (0 si no hay streak activa)
+  hasAlert: boolean;             // true si streakDays >= config.streakDays
+  moodAvg: number | null;        // media de ánimo de la semana, o null si no hay datos
+}
+
 export interface Briefing {
   patientId: string;
   patientName: string;
@@ -62,6 +71,7 @@ export interface Briefing {
   objectives: BriefingObjectives;
   evaluations: BriefingEvaluations;
   alerts: BriefingAlerts;
+  ema: BriefingEma;
 }
 
 export interface BuildBriefingParams {
@@ -74,11 +84,15 @@ export interface BuildBriefingParams {
   decryptedLastNoteContent: string | null;
   /** Fecha de hoy en ISO (`YYYY-MM-DD`), siempre como parámetro (nunca `Date.now()` dentro de la función pura). */
   todayISO: string;
+  /** Entradas EMA del paciente (cualquier orden, se filtran internamente). */
+  emaEntries?: EmaEntry[];
+  /** Configuración EMA del paciente. Si no está activa, se ignora. */
+  emaConfig?: EmaConfig;
 }
 
 /** Agrega el briefing pre-sesión completo de un paciente (PSI-29). Función pura. */
 export function buildBriefing(params: BuildBriefingParams): Briefing {
-  const { patient, notes, invoices, decryptedLastNoteContent, todayISO } = params;
+  const { patient, notes, invoices, decryptedLastNoteContent, todayISO, emaEntries = [], emaConfig } = params;
 
   const patientNotes = notes
     .filter(n => n.patientId === patient.id)
@@ -141,6 +155,15 @@ export function buildBriefing(params: BuildBriefingParams): Briefing {
     i => i.patientId === patient.id && (i.status === "unpaid" || i.status === "overdue"),
   );
 
+  // EMA: entradas de la semana y streak
+  const patientEmaEntries = emaEntries.filter(e => e.patientId === patient.id);
+  const weekEntries = getWeekEntries(patientEmaEntries, todayISO);
+  const streakDays = emaConfig?.enabled ? countBadStreak(patientEmaEntries, emaConfig) : 0;
+  const hasAlert = emaConfig?.enabled ? streakDays >= (emaConfig.streakDays ?? 3) : false;
+  const moodAvg = weekEntries.length > 0
+    ? Math.round((weekEntries.reduce((s, e) => s + e.mood, 0) / weekEntries.length) * 10) / 10
+    : null;
+
   return {
     patientId: patient.id,
     patientName: patient.name,
@@ -149,5 +172,6 @@ export function buildBriefing(params: BuildBriefingParams): Briefing {
     objectives,
     evaluations,
     alerts: { clinicalDecline, unpaidInvoices },
+    ema: { weekEntries, streakDays, hasAlert, moodAvg },
   };
 }

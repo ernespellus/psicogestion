@@ -927,6 +927,231 @@ app.post("/api/portal/assessment/:token", portalRateLimit, async (req, res) => {
   }
 });
 
+// =============================================================================
+// EMA — Ecological Momentary Assessment (PSI-34)
+// Token de portal purpose:"ema" con TTL de 30 días.
+// El paciente usa el mismo flujo que assessment para enviar check-ins diarios.
+// =============================================================================
+
+const EMA_TTL_MS = 30 * 24 * 3600_000;
+
+// (a) Autenticado — el profesional activa/envía el enlace EMA a un paciente.
+// Body: { patientId, emaConfig }  (emaConfig = configuración del diario).
+// El consentimiento específico (emaConsent) se marca aquí al activar.
+app.post("/api/portal/ema", requireAuth, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  const { patientId, emaConfig } = req.body || {};
+  if (typeof patientId !== "string") {
+    return res.status(400).json({ error: "Datos incompletos", code: "BAD_REQUEST" });
+  }
+  if (!emaConfig || typeof emaConfig !== "object") {
+    return res.status(400).json({ error: "Configuración EMA inválida", code: "BAD_EMA_CONFIG" });
+  }
+  try {
+    // Ownership check
+    const { data: patient, error: patientErr } = await supabaseAdmin
+      .from("patients")
+      .select("id, name")
+      .eq("id", patientId)
+      .eq("owner_id", (req as any).userId)
+      .maybeSingle();
+    if (patientErr) throw patientErr;
+    if (!patient) {
+      return res.status(404).json({ error: "Paciente no encontrado", code: "PATIENT_NOT_FOUND" });
+    }
+
+    const token = generatePortalTokenSecret();
+    const expiresAt = new Date(Date.now() + EMA_TTL_MS).toISOString();
+
+    const { error: insertErr } = await supabaseAdmin.from("portal_tokens").insert({
+      id: crypto.randomUUID(),
+      owner_id: (req as any).userId,
+      token,
+      patient_id: patientId,
+      purpose: "ema",
+      expires_at: expiresAt,
+      meta: { emaConfig },
+    });
+    if (insertErr) throw insertErr;
+
+    // Guardar consentimiento EMA + config en el paciente
+    const now = new Date().toISOString();
+    const { error: updateErr } = await supabaseAdmin
+      .from("patients")
+      .update({
+        ema_consent: true,
+        ema_consent_date: now,
+        ema_config: { ...emaConfig, portalTokenId: undefined },
+      })
+      .eq("id", patientId)
+      .eq("owner_id", (req as any).userId);
+    if (updateErr) throw updateErr;
+
+    res.json({ link: buildPortalLink(token), expiresAt });
+  } catch (err: any) {
+    console.error("[portal] fallo activando EMA:", err.message);
+    res.status(500).json({ error: "Fallo al activar el diario", code: "PORTAL_EMA_CREATE_FAILED" });
+  }
+});
+
+// (b) Público — devuelve la configuración EMA del diario para este token.
+// Expone: firstName, items, thresholds. Nunca datos clínicos.
+app.get("/api/portal/ema/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  try {
+    const { data: row, error } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, purpose, expires_at, used_at, meta")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (error) throw error;
+
+    const state = classifyToken(row, Date.now());
+    if (state !== "valid" || !row || row.purpose !== "ema") {
+      return res.json({ state: state === "valid" ? "not_found" : state });
+    }
+
+    const { data: patient } = await supabaseAdmin
+      .from("patients")
+      .select("name, ema_config")
+      .eq("id", row.patient_id)
+      .maybeSingle();
+    const firstName = (patient?.name || "").trim().split(/\s+/)[0] || "";
+    const emaConfig = row.meta?.emaConfig || patient?.ema_config || {};
+
+    // Items por defecto si no hay config
+    const items = emaConfig.items || [
+      { id: "mood", type: "mood", label: "¿Cómo te sientes hoy?", min: 1, max: 10, required: true },
+      { id: "sleep", type: "sleep", label: "Horas de sueño", min: 0, max: 24, required: false },
+      { id: "anxiety", type: "anxiety", label: "Nivel de ansiedad", min: 1, max: 10, required: false },
+      { id: "free_text", type: "free_text", label: "Notas libres (opcional)", required: false },
+    ];
+
+    res.json({
+      state: "valid",
+      purpose: "ema",
+      firstName,
+      items,
+      moodThreshold: emaConfig.moodThreshold ?? 4,
+      anxietyThreshold: emaConfig.anxietyThreshold ?? 7,
+    });
+  } catch (err: any) {
+    console.error("[portal] fallo consultando EMA:", err.message);
+    res.status(500).json({ error: "Fallo al consultar el diario", code: "PORTAL_EMA_LOOKUP_FAILED" });
+  }
+});
+
+// (c) Público — envío de check-in EMA (una entrada por fecha por paciente).
+// Claim atómico: solo se procesa si el token no ha sido usado.
+app.post("/api/portal/ema/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  try {
+    const { data: row, error: lookupErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, purpose, expires_at, used_at, meta")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (lookupErr) throw lookupErr;
+
+    const preState = classifyToken(row, Date.now());
+    if (preState !== "valid" || !row || row.purpose !== "ema") {
+      return res.json({ state: preState === "valid" ? "not_found" : preState });
+    }
+
+    const { mood, sleep, anxiety, freeText, date } = req.body || {};
+    if (typeof mood !== "number" || mood < 1 || mood > 10) {
+      return res.status(400).json({ error: "Ánimo inválido (1-10)", code: "BAD_MOOD" });
+    }
+    if (sleep !== undefined && (typeof sleep !== "number" || sleep < 0 || sleep > 24)) {
+      return res.status(400).json({ error: "Sueño inválido (0-24 horas)", code: "BAD_SLEEP" });
+    }
+    if (anxiety !== undefined && (typeof anxiety !== "number" || anxiety < 1 || anxiety > 10)) {
+      return res.status(400).json({ error: "Ansiedad inválida (1-10)", code: "BAD_ANXIETY" });
+    }
+    const entryDate = typeof date === "string" ? date : new Date().toISOString().slice(0, 10);
+
+    // Claim atómico del token (el paciente puede reintentar tras error de red;
+    // no queremos duplicar entradas por un segundo envío).
+    const { data: claimed, error: claimErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .update({ used_at: new Date().toISOString() })
+      .eq("token", req.params.token)
+      .is("used_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .select("id, owner_id, patient_id, meta")
+      .maybeSingle();
+    if (claimErr) throw claimErr;
+
+    if (!claimed) {
+      const { data: freshRow } = await supabaseAdmin
+        .from("portal_tokens")
+        .select("used_at, expires_at")
+        .eq("token", req.params.token)
+        .maybeSingle();
+      const state = classifyToken(freshRow, Date.now());
+      return res.json({ state: state === "valid" ? "used" : state });
+    }
+
+    // Guardar la entrada EMA
+    const entryId = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+    const { error: entryErr } = await supabaseAdmin.from("ema_entries").insert({
+      id: entryId,
+      owner_id: claimed.owner_id,
+      patient_id: claimed.patient_id,
+      date: entryDate,
+      mood,
+      sleep: sleep ?? null,
+      anxiety: anxiety ?? null,
+      free_text: (freeText && typeof freeText === "string" && freeText.length > 0) ? freeText.slice(0, 500) : null,
+      created_at: createdAt,
+    });
+    if (entryErr) {
+      // Si ya existe una entrada para esa fecha (unique constraint), es ok —
+      // el paciente ya envió hoy. Devolvemos ok idempotente.
+      if (entryErr.code === "23505") {
+        return res.json({ state: "ok" });
+      }
+      throw entryErr;
+    }
+
+    // Notificar al profesional (streak se comprueba en el cliente tras el pull).
+    // El mensaje NO contiene free_text (RGPD Art. 9).
+    await supabaseAdmin.from("notifications").upsert({
+      id: `notif-ema-${entryId}`,
+      owner_id: claimed.owner_id,
+      recipient_type: "doctor",
+      recipient_name: "",
+      message: `Nuevo check-in EMA recibido de tu paciente.`,
+      type: "ema_streak_alert",
+      date: createdAt,
+      channel: "system",
+      status: "pending",
+    });
+
+    // Audit log
+    await supabaseAdmin.from("audit_logs").insert({
+      id: crypto.randomUUID(),
+      owner_id: claimed.owner_id,
+      patient_id: claimed.patient_id,
+      action: "portal_ema_entry_received",
+      details: "Entrada EMA recibida vía portal (token de un solo uso).",
+      timestamp: createdAt,
+    });
+
+    res.json({ state: "ok" });
+  } catch (err: any) {
+    console.error("[portal] fallo procesando EMA:", err.message);
+    res.status(500).json({ error: "Fallo al procesar el check-in", code: "PORTAL_EMA_FAILED" });
+  }
+});
+
 // 5. Recordatorios REALES de cita (email vía Resend / WhatsApp vía Twilio).
 // Respeta el consentimiento del paciente: sin consentimiento NO se envía y se
 // devuelve estado 'blocked_no_consent'. Si no hay proveedor configurado, el

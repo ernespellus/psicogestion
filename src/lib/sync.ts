@@ -24,6 +24,7 @@ import {
   suggestionFeedbackToRow, rowToSuggestionFeedback,
   contactTaskToRow, rowToContactTask,
   referralAuditToRow, rowToReferralAudit,
+  emaEntryToRow, rowToEmaEntry,
 } from "./mappers";
 
 let syncing = false;
@@ -76,6 +77,10 @@ function buildRow(table: string, id: string, ownerId: string): Record<string, an
     case "suggestion_feedback": {
       const f = localDB.getSuggestionFeedback().find(x => x.id === id);
       return f ? { ...suggestionFeedbackToRow(f), owner_id: ownerId } : null;
+    }
+    case "ema_entries": {
+      const e = localDB.getAllEmaEntries().find(x => x.id === id);
+      return e ? { ...emaEntryToRow(e), owner_id: ownerId } : null;
     }
     default:
       return null;
@@ -214,6 +219,7 @@ async function pullAll(): Promise<void> {
   await pullTable("suggestion_feedback", rowToSuggestionFeedback, f => localDB.upsertSuggestionFeedback(f));
   await pullTable("contact_tasks", rowToContactTask, t => localDB.saveContactTask(t));
   await pullTable("referral_audit", rowToReferralAudit, a => localDB.saveReferralAuditEntry(a));
+  await pullTable("ema_entries", rowToEmaEntry, e => localDB.saveEmaEntry(e));
   materializeAssessmentResults();
   await reconcileDeletions();
 }

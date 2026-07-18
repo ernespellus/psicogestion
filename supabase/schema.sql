@@ -165,6 +165,9 @@ alter table patients add column if not exists risk_flags                 jsonb n
 alter table patients add column if not exists treatment_objectives       jsonb not null default '[]'::jsonb;
 alter table patients add column if not exists initial_interview          jsonb;
 alter table patients add column if not exists linked_contacts           jsonb not null default '[]'::jsonb;
+alter table patients add column if not exists ema_consent              boolean not null default false;
+alter table patients add column if not exists ema_consent_date         timestamptz;
+alter table patients add column if not exists ema_config               jsonb;
 
 -- =============================================================================
 -- CONTACT TASKS — tareas de contacto con profesionales asociados (PSI-28)
@@ -415,6 +418,28 @@ create index if not exists idx_portal_tokens_token on portal_tokens(token);
 alter table portal_tokens add column if not exists meta jsonb;
 
 -- =============================================================================
+-- EMA — Ecological Momentary Assessment (PSI-34)
+-- Check-ins diarios entre sesiones del paciente, sin login (token de portal).
+-- Una entrada por fecha (el paciente solo puede enviar una al día).
+-- Los campos free_text son categoria especial RGPD Art. 9: NUNCA en logs.
+-- =============================================================================
+create table if not exists ema_entries (
+  id          text primary key default gen_random_uuid()::text,
+  owner_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  patient_id  text not null references patients(id) on delete cascade,
+  date        text not null,                              -- YYYY-MM-DD
+  mood        integer not null check (mood between 1 and 10),
+  sleep       numeric(4,1) check (sleep between 0 and 24),
+  anxiety     integer check (anxiety between 1 and 10),
+  free_text   text,
+  created_at  timestamptz not null default now(),
+  unique (patient_id, date)  -- un solo check-in por día y paciente
+);
+create index if not exists idx_ema_owner    on ema_entries(owner_id, created_at desc);
+create index if not exists idx_ema_patient  on ema_entries(owner_id, patient_id);
+create index if not exists idx_ema_patient_date on ema_entries(owner_id, patient_id, date);
+
+-- =============================================================================
 -- GENOGRAMAS (uno por paciente)
 -- =============================================================================
 create table if not exists genograms (
@@ -474,7 +499,7 @@ begin
   foreach t in array array[
     'app_settings','patients','session_notes','appointments','invoices',
     'reports','templates','notifications','genograms','audit_logs','portal_tokens',
-    'suggestion_feedback','contact_tasks','referral_audit'
+    'suggestion_feedback','contact_tasks','referral_audit','ema_entries'
   ] loop
     execute format('alter table %I enable row level security;', t);
     execute format('drop policy if exists owner_all on %I;', t);
@@ -510,6 +535,8 @@ create policy owner_all on suggestion_feedback
 create policy owner_all on contact_tasks
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 create policy owner_all on referral_audit
+  for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy owner_all on ema_entries
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 
 -- =============================================================================

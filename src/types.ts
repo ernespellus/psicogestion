@@ -265,6 +265,12 @@ export interface Patient {
   // Deontológico art. 25.
   treatmentConsent?: boolean;
   treatmentConsentDate?: string;
+  // Consentimiento específico para EMA (PSI-34): diario de autocontrol entre sesiones.
+  // Base legal: consentimiento explícito (RGPD Art. 6.1.a), separable del de notificaciones.
+  emaConsent?: boolean;
+  emaConsentDate?: string;
+  // Configuración del diario EMA del paciente.
+  emaConfig?: EmaConfig;
   // Contacto de emergencia (relevante en salud mental) y tutor legal (menores).
   emergencyContact?: LinkedContact;
   legalGuardian?: LinkedContact;
@@ -454,7 +460,7 @@ export type SystemNotificationType =
   | "appointment_reminder" | "invoice_payment" | "session_evolution"
   | "psychometric_decline" | "portal_action" | "portal_assessment"
   | "clinical_risk" | "no_show_reengagement" | "patient_reactivation"
-  | "first_appointment_prep";
+  | "first_appointment_prep" | "ema_streak_alert";
 
 export interface SystemNotification {
   id: string;
@@ -495,6 +501,68 @@ export interface PortalToken {
   createdAt: string;
   /** Metadatos de escala autoadministrable (PSI-26); ausente en tokens de cita. */
   meta?: PortalTokenMeta;
+}
+
+// --- EMA: Ecological Momentary Assessment (PSI-34) ---------------------------
+
+/** Tipo de ítem configurable en un diario EMA. */
+export type EmaItemType = "mood" | "sleep" | "anxiety" | "free_text";
+
+/** Un ítem individual del diario EMA del paciente. */
+export interface EmaItem {
+  id: string;
+  type: EmaItemType;
+  label: string;
+  /** Para mood/anxiety: rango mínimo (por defecto 1). */
+  min?: number;
+  /** Para mood/anxiety: rango máximo (por defecto 10). */
+  max?: number;
+  /** Si es true, el paciente debe responder para poder enviar. */
+  required?: boolean;
+}
+
+/** Configuración del EMA de un paciente (guardada en patients.ema_config). */
+export interface EmaConfig {
+  /** Si el diario está activo para este paciente. */
+  enabled: boolean;
+  /** Ítems a mostrar en el check-in (el diario siempre incluye ánimo 1-10). */
+  items: EmaItem[];
+  /** Umbral de ánimo por debajo del cual se cuenta como "día malo". */
+  moodThreshold: number;
+  /** Umbral de ansiedad por encima del cual se cuenta como "día malo". */
+  anxietyThreshold: number;
+  /** Días consecutivos por debajo/encima del umbral para generar aviso. */
+  streakDays: number;
+  /** Token de portal activo para este EMA (purpose:"ema"). */
+  portalTokenId?: string;
+}
+
+/** Una entrada individual del diario EMA (un check-in del paciente). */
+export interface EmaEntry {
+  id: string;
+  patientId: string;
+  /** Fecha del check-in (YYYY-MM-DD). */
+  date: string;
+  /** Puntuación de ánimo 1–10. */
+  mood: number;
+  /** Horas de sueño (puede ser decimal, p. ej. 6.5). */
+  sleep?: number;
+  /** Puntuación de ansiedad 1–10. */
+  anxiety?: number;
+  /** Campo libre opcional. */
+  freeText?: string;
+  createdAt: string; // ISO
+}
+
+/** Aviso generado cuando el paciente acumula streakDays días consecutivos malos. */
+export interface EmaStreakAlert {
+  patientId: string;
+  patientName: string;
+  streak: number;
+  threshold: number;
+  type: "mood" | "anxiety";
+  /** Primer día del streak (ISO). */
+  since: string;
 }
 
 // Ajustes de la consulta (incluye la política de retención de datos y secuencias automatizadas)

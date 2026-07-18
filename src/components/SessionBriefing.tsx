@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   Loader2,
   ShieldAlert,
+  BookOpen,
 } from "lucide-react";
 import { localDB } from "../utils/localDB";
 import { decryptText } from "../utils/crypto";
@@ -59,6 +60,7 @@ export default function SessionBriefing({ patientId, cryptoKey, onClose }: Sessi
       const invoices = localDB.getInvoices().filter(i => i.patientId === patientId);
       const todayISO = toISODateLocal(new Date());
       const lastNote = [...notes].sort((a, b) => b.date.localeCompare(a.date))[0];
+      const emaEntries = localDB.getEmaEntries(patientId);
 
       let decryptedLastNoteContent: string | null = null;
       if (lastNote) {
@@ -77,7 +79,15 @@ export default function SessionBriefing({ patientId, cryptoKey, onClose }: Sessi
       }
 
       if (cancelled) return;
-      setBriefing(buildBriefing({ patient, notes, invoices, decryptedLastNoteContent, todayISO }));
+      setBriefing(buildBriefing({
+        patient,
+        notes,
+        invoices,
+        decryptedLastNoteContent,
+        todayISO,
+        emaEntries,
+        emaConfig: patient.emaConfig,
+      }));
       setLoaded(true);
     }
 
@@ -214,6 +224,49 @@ export default function SessionBriefing({ patientId, cryptoKey, onClose }: Sessi
                 </ul>
               )}
             </section>
+
+            {/* EMA: diario entre sesiones (PSI-34) */}
+            {briefing.ema.weekEntries.length > 0 && (
+              <section className="p-4 bg-slate-50/70 dark:bg-slate-800/40 rounded-2xl border border-slate-200/60 dark:border-slate-700/40 space-y-2">
+                <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <BookOpen className="h-3.5 w-3.5" /> EMA — Semana
+                  {briefing.ema.hasAlert && (
+                    <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-red-100 text-red-600 text-[10px] font-semibold">
+                      <AlertTriangle className="h-3 w-3" />
+                      {briefing.ema.streakDays} días bajo umbral
+                    </span>
+                  )}
+                </h4>
+                <div className="flex items-center gap-3">
+                  <div className="flex gap-1">
+                    {briefing.ema.weekEntries.map(e => {
+                      const isBad = e.mood <= 4;
+                      return (
+                        <div
+                          key={e.date}
+                          className={`w-6 h-6 rounded text-[10px] font-bold flex items-center justify-center ${
+                            isBad ? "bg-red-100 text-red-600" : "bg-emerald-100 text-emerald-600"
+                          }`}
+                          title={`${e.date}: ánimo ${e.mood}/10${e.anxiety !== undefined ? `, ansiedad ${e.anxiety}/10` : ""}`}
+                        >
+                          {e.mood}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {briefing.ema.moodAvg !== null && (
+                    <span className="text-xs text-slate-500">
+                      Media: <strong>{briefing.ema.moodAvg}</strong>/10
+                    </span>
+                  )}
+                </div>
+                {briefing.ema.hasAlert && (
+                  <p className="text-[11px] text-red-600 dark:text-red-400 italic">
+                    El paciente acumula {briefing.ema.streakDays} días consecutivos por debajo del umbral.
+                  </p>
+                )}
+              </section>
+            )}
 
             {/* Avisos */}
             <section className="p-4 bg-slate-50/70 dark:bg-slate-800/40 rounded-2xl border border-slate-200/60 dark:border-slate-700/40 space-y-2">

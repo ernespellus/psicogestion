@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken, SuggestionFeedback, ContactTask, ReferralAuditEntry } from "../types";
+import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken, SuggestionFeedback, ContactTask, ReferralAuditEntry, EmaEntry } from "../types";
 
 // Key for storage
 const STORAGE_KEYS = {
@@ -25,6 +25,7 @@ const STORAGE_KEYS = {
   SUGGESTION_FEEDBACK: "psico_suggestion_feedback",
   CONTACT_TASKS: "psico_contact_tasks",
   REFERRAL_AUDIT: "psico_referral_audit",
+  EMA_ENTRIES: "psico_ema_entries",
 };
 
 // Operación pendiente de sincronizar con Supabase (modo offline-first).
@@ -835,6 +836,32 @@ class LocalDB {
     if (!ids.includes(tokenId)) {
       this.set(STORAGE_KEYS.MATERIALIZED_ASSESSMENTS, [...ids, tokenId]);
     }
+  }
+
+  // --- EMA entries (PSI-34): diario entre sesiones del paciente --------------
+  //getEmaEntries para un paciente ordenadas por fecha descending.
+  getEmaEntries(patientId: string): EmaEntry[] {
+    return this.get<EmaEntry[]>(STORAGE_KEYS.EMA_ENTRIES, [])
+      .filter(e => e.patientId === patientId)
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  /**getAllEmaEntries para sync (trae todas, sin filtrar por paciente). */
+  getAllEmaEntries(): EmaEntry[] {
+    return this.get<EmaEntry[]>(STORAGE_KEYS.EMA_ENTRIES, []);
+  }
+
+  /** Upsert de una entrada EMA (una por fecha, upsert = replace). */
+  saveEmaEntry(entry: EmaEntry): void {
+    const list = this.get<EmaEntry[]>(STORAGE_KEYS.EMA_ENTRIES, []);
+    const idx = list.findIndex(e => e.id === entry.id);
+    if (idx >= 0) {
+      list[idx] = entry;
+    } else {
+      list.push(entry);
+    }
+    this.set(STORAGE_KEYS.EMA_ENTRIES, list);
+    this.enqueue("ema_entries", "upsert", entry.id);
   }
 
   // --- Security Config CRUD ---
