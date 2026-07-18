@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Award, Edit3, Trash2, CheckSquare, Send } from "lucide-react";
 import { PastEvaluation } from "../../types";
 import { isEvaluationOverdue, sortPendingEvaluations } from "../../utils/evaluations";
@@ -34,11 +34,34 @@ export default function PatientEvaluationsTable({
     ...sortPendingEvaluations(evaluations.filter(ev => ev.status === "pendiente"), today),
     ...evaluations.filter(ev => ev.status !== "pendiente"),
   ];
+  const [focusedIdx, setFocusedIdx] = useState(-1);
+
+  const handleRowKeyDown = (e: React.KeyboardEvent<HTMLTableRowElement>, idx: number) => {
+    switch (e.key) {
+      case "ArrowDown":
+        e.preventDefault();
+        setFocusedIdx((i) => Math.min(i + 1, sortedEvaluations.length - 1));
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        setFocusedIdx((i) => Math.max(i - 1, 0));
+        break;
+    }
+  };
+
+  const getRowProps = (idx: number) => ({
+    tabIndex: idx === focusedIdx ? 0 : -1,
+    "aria-rowindex": idx + 2,
+    className: `hover:bg-slate-50/40 dark:hover:bg-slate-850/10 ${idx === focusedIdx ? "ring-2 ring-teal-500 ring-inset" : ""}`,
+    onFocus: () => setFocusedIdx(idx),
+    onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => handleRowKeyDown(e, idx),
+  });
+
   return (
     <div className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
       <div className="flex justify-between items-center pb-1.5 border-b border-slate-100 dark:border-slate-850">
         <div className="flex items-center gap-1.5">
-          <Award className="h-4 w-4 text-teal-600" />
+          <Award className="h-4 w-4 text-teal-600" aria-hidden="true" />
           <h3 className="font-bold text-slate-800 dark:text-white text-xs uppercase tracking-wider font-display">
             Evaluaciones Clínicas y Baremos
           </h3>
@@ -65,26 +88,26 @@ export default function PatientEvaluationsTable({
 
       {/* Table of past evaluations */}
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse text-[11px]">
+        <table role="grid" aria-label="Evaluaciones clínicas del paciente" className="w-full text-left border-collapse text-[11px]">
           <thead>
-            <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-400 font-bold uppercase tracking-wider bg-slate-50/50 dark:bg-slate-950/30">
-              <th className="py-2 px-2.5">Fecha</th>
-              <th className="py-2 px-2.5">Pruebas / Instrumentos</th>
-              <th className="py-2 px-2.5">Estado</th>
-              <th className="py-2 px-2.5">Puntuaciones / Conclusión</th>
-              <th className="py-2 px-2.5 text-right print:hidden">Acciones</th>
+            <tr role="row" className="border-b border-slate-100 dark:border-slate-800 text-slate-400 font-bold uppercase tracking-wider bg-slate-50/50 dark:bg-slate-950/30">
+              <th scope="col" className="py-2 px-2.5">Fecha</th>
+              <th scope="col" className="py-2 px-2.5">Pruebas / Instrumentos</th>
+              <th scope="col" className="py-2 px-2.5">Estado</th>
+              <th scope="col" className="py-2 px-2.5">Puntuaciones / Conclusión</th>
+              <th scope="col" className="py-2 px-2.5 text-right print:hidden">Acciones</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+          <tbody role="rowgroup" className="divide-y divide-slate-100 dark:divide-slate-800/60">
             {evaluations.length === 0 ? (
-              <tr>
+              <tr role="row">
                 <td colSpan={5} className="py-6 text-center text-slate-400 italic">
                   No se han registrado evaluaciones clínicas ni baremos aplicados todavía.
                 </td>
               </tr>
             ) : (
-              sortedEvaluations.map((ev) => (
-                <tr key={ev.id} className="hover:bg-slate-50/40 dark:hover:bg-slate-850/10">
+              sortedEvaluations.map((ev, idx) => (
+                <tr key={ev.id} role="row" {...getRowProps(idx)}>
                   <td className="py-2.5 px-2.5 font-mono text-slate-500 whitespace-nowrap">
                     {new Date(ev.date).toLocaleDateString("es-ES")}
                   </td>

@@ -6,9 +6,11 @@
 
 ## Ticket en curso
 
-- Ninguno en worktree actualmente. PSI-22 completado e integrado (ver "Últimos cambios").
+- Ninguno en worktree actualmente. PSI-24 completado e integrado (ver "Últimos cambios").
 
 ## Últimos cambios
+
+- 2026-07-18 — **PSI-24** (sistema de diseño, modo oscuro, paleta de comandos, accesibilidad) HECHO. Entregado: (a) diseño tokens en `@theme` (`src/index.css`) con colores primarios/acento/semánticos, spacing, border-radius, shadows, transitions, z-index y tokens de accesibilidad (focus-ring); (b) modo oscuro completo con `localStorage` + detección `prefers-color-scheme`, script bloqueante en `index.html` para evitar flash, toggle en barra lateral de la app (`Moon`/`Sun`); (c) paleta de comandos `CommandPalette` (Ctrl+K / ⌘K) con búsqueda fuzzy de pacientes, navegación a ficha, creación rápida de cita/nota/factura, navegación entre pestañas, teclado completo (↑↓ Enter Esc) y ARIA (`role="dialog"` `aria-modal`); (d) modo compacto (`html.compact` → font-size 13px) con toggle en barra lateral; (e) accesibilidad: skip-link "Saltar al contenido principal", `tabIndex={-1}` + `id="main-content"` en `<main>`, `focus-visible` con ring personalizado en CSS, `scope="col"` + `role="grid/row/gridcell"` + navegación con ↑↓ en `PatientAppointmentsTable` y `PatientEvaluationsTable`, `aria-label`/`aria-hidden` en iconos de tablas, `role="dialog"` + `aria-labelledby` + `aria-modal` en `SessionModal` y `ScheduleModal`; (f) CSS `::selection` con color teal. 295 tests verdes, lint/build limpios.
 
 - 2026-07-18 — **PSI-23** (recomendador de intervención basada en evidencia + tareas entre sesiones) HECHO. Entregado: (a) catálogo local `src/utils/interventions.ts` con 16 intervenciones por diagnóstico CIE-11 compiladas desde `knowledge/protocolos/*.md` (adultos ansiedad/depresión, infantojuvenil, pareja), 30 técnicas con nivel de evidencia y fuente, tabla de procesos de mantenimiento→técnica de `knowledge/03-seleccion-tratamiento.md`; (b) modal `InterventionsModal` (acordeón expandible por intervención con técnicas justificadas por proceso + tareas entre sesiones) accesible desde chip "Ver intervenciones con evidencia empírica" en `DiagnosticsPanel`; (c) asignar tarea crea `TreatmentObjective` en el plan del paciente (local + sync Supabase). 295 tests verdes, lint/build limpios.
 

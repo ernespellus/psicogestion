@@ -165,9 +165,14 @@ export default function SessionModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 backdrop-blur-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="session-modal-title"
+      className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 backdrop-blur-sm"
+    >
       <div className="bg-white dark:bg-slate-900 rounded-lg w-full max-w-2xl p-4.5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-3.5 max-h-[95vh] overflow-y-auto">
-        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1 font-display">
+        <h3 id="session-modal-title" className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1 font-display">
           <Sparkles className="h-4.5 w-4.5 text-teal-600" />
           Registrar Nueva Sesión Clínica y Evolución (Cifrado E2EE)
         </h3>

@@ -3,32 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, lazy, Suspense } from "react";
-import { 
-  Users, 
-  Calendar, 
-  DollarSign, 
-  FileText, 
-  LayoutDashboard, 
-  ShieldAlert, 
-  Lock, 
-  Menu, 
-  X, 
-  Sparkles, 
+import React, { useState, useEffect, lazy, Suspense, useCallback } from "react";
+import {
+  Users,
+  Calendar,
+  DollarSign,
+  FileText,
+  LayoutDashboard,
+  Lock,
+  Menu,
+  X,
   Activity,
-  Heart,
-  UserCheck,
   Bell,
   AlertCircle,
   Check,
   Search,
-  Filter,
-  Edit3
+  Moon,
+  Sun,
+  Rows3,
 } from "lucide-react";
 import EncryptedDataGate from "./components/EncryptedDataGate";
 import SyncStatusBadge from "./components/SyncStatusBadge";
 import LoginView from "./components/LoginView";
+import CommandPalette from "./components/CommandPalette";
 import { supabase, supabaseEnabled } from "./lib/supabaseClient";
+import { useAppSettings } from "./hooks/useAppSettings";
 // Vistas pesadas cargadas bajo demanda (code-splitting) para reducir el bundle inicial.
 const DashboardView = lazy(() => import("./components/DashboardView"));
 const PatientManager = lazy(() => import("./components/PatientManager"));
@@ -46,6 +45,8 @@ export default function App() {
   const [masterKey, setMasterKey] = useState<string>("");
   const [activeTab, setActiveTab] = useState<string>("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const { darkMode, compactMode, toggleDarkMode, toggleCompactMode } = useAppSettings();
 
   // Estado de la sesión de Supabase (nube). Solo aplica si Supabase está
   // configurado; en modo local la app no exige login.
@@ -230,6 +231,48 @@ export default function App() {
     setMobileMenuOpen(false);
   };
 
+  // ── Command palette navigation from cmd-nav event ───────────
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const tab = (e as CustomEvent<string>).detail;
+      if (tab) setActiveTab(tab);
+    };
+    window.addEventListener("cmd-nav", handler);
+    return () => window.removeEventListener("cmd-nav", handler);
+  }, []);
+
+  // ── Ctrl+K global shortcut ─────────────────────────────────
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+        e.preventDefault();
+        setShowCommandPalette(true);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  const handleCmdNavigateToPatient = useCallback((patientId: string) => {
+    setSelectedPatientId(patientId);
+    setActiveTab("patients");
+  }, []);
+
+  const handleCmdCreateAppointment = useCallback(() => {
+    setActiveTab("agenda");
+    setMobileMenuOpen(false);
+  }, []);
+
+  const handleCmdCreateNote = useCallback(() => {
+    setActiveTab("agenda");
+    setMobileMenuOpen(false);
+  }, []);
+
+  const handleCmdCreateInvoice = useCallback(() => {
+    setActiveTab("billing");
+    setMobileMenuOpen(false);
+  }, []);
+
   // Esperando comprobación inicial de sesión (evita parpadeo del login).
   if (!authChecked) {
     return <div className="min-h-screen bg-slate-50 dark:bg-slate-950" />;
@@ -256,6 +299,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-sans transition-colors duration-300">
+      {/* Skip to main content (accessibility) */}
+      <a href="#main-content" className="skip-link">Saltar al contenido principal</a>
       
       {/* 1. Desktop Sidebar (Compact / High-Density) */}
       <aside className="hidden md:flex flex-col w-52 bg-slate-900 text-slate-300 border-r border-slate-800 shrink-0 select-none">
@@ -289,6 +334,28 @@ export default function App() {
             );
           })}
         </nav>
+
+        {/* Theme & Density Toggles */}
+        <div className="px-2 flex items-center gap-1 border-b border-slate-800 pb-2 mb-1">
+          <button
+            onClick={toggleDarkMode}
+            aria-label={darkMode ? "Desactivar modo oscuro" : "Activar modo oscuro"}
+            title={darkMode ? "Modo claro" : "Modo oscuro"}
+            className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[10px] font-semibold cursor-pointer transition-all border border-slate-700/50 text-slate-400 hover:text-white hover:bg-slate-800/50"
+          >
+            {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            <span>{darkMode ? "Claro" : "Oscuro"}</span>
+          </button>
+          <button
+            onClick={toggleCompactMode}
+            aria-label={compactMode ? "Modo normal" : "Modo compacto"}
+            title={compactMode ? "Modo normal" : "Modo compacto"}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[10px] font-semibold cursor-pointer transition-all border border-slate-700/50 ${compactMode ? "bg-teal-900/40 text-teal-300 border-teal-700/50" : "text-slate-400 hover:text-white hover:bg-slate-800/50"}`}
+          >
+            <Rows3 className="h-3.5 w-3.5" />
+            <span>Compact</span>
+          </button>
+        </div>
 
         {/* Professional Details & Lock Button (Compact) */}
         <div className="p-2.5 border-t border-slate-800 space-y-2">
@@ -410,7 +477,7 @@ export default function App() {
         )}
 
         {/* 3. Main Dashboard Viewport Content */}
-        <main className="flex-1 p-3 md:p-4 overflow-y-auto max-w-full w-full mx-auto print:p-0">
+        <main id="main-content" className="flex-1 p-3 md:p-4 overflow-y-auto max-w-full w-full mx-auto print:p-0" tabIndex={-1}>
           <Suspense fallback={
             <div className="flex items-center justify-center py-20 text-slate-400 text-xs gap-2">
               <Activity className="h-4 w-4 animate-pulse" />
@@ -444,6 +511,17 @@ export default function App() {
           </Suspense>
         </main>
       </div>
+
+      {/* --- Command Palette (Ctrl+K) --- */}
+      <CommandPalette
+        isOpen={showCommandPalette}
+        onClose={() => setShowCommandPalette(false)}
+        onNavigateToPatient={handleCmdNavigateToPatient}
+        onCreateAppointment={handleCmdCreateAppointment}
+        onCreateNote={handleCmdCreateNote}
+        onCreateInvoice={handleCmdCreateInvoice}
+        activeTab={activeTab}
+      />
 
       {/* --- Floating Notifications & Pending Tasks Panel --- */}
       {showNotificationPanel && (

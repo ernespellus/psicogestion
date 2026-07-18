@@ -52,11 +52,16 @@ export default function ScheduleModal({ patient, onClose, onAppointmentScheduled
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 backdrop-blur-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="schedule-modal-title"
+      className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 backdrop-blur-sm"
+    >
       <div className="bg-white dark:bg-slate-900 rounded-lg w-full max-w-md p-4.5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-2">
           <Calendar className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-          <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider font-display">
+          <h3 id="schedule-modal-title" className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider font-display">
             Agendar Nueva Cita para {patient.name.split(" ")[0]}
           </h3>
         </div>

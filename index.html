@@ -3,11 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>My Google AI Studio App</title>
+    <title>PsicoGestión</title>
+    <!-- Blocking: apply dark mode before first paint to avoid flash of wrong theme -->
+    <script>
+      (function() {
+        try {
+          var stored = localStorage.getItem('psg_dark_mode');
+          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var dark = stored !== null ? stored === 'true' : prefersDark;
+          if (dark) document.documentElement.classList.add('dark');
+        } catch(e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-
