@@ -1,3 +1,14 @@
+
+## 2026-07-18 — PSI-33: Predicción de abandono terapéutico
+
+- Implementado: `calculateAbandonmentRisk()` en `src/utils/abandonmentRisk.ts`
+- Score 0–100: fase temprana (+15/20/25), cancelaciones recientes 4 sem (+10/20), gaps >21 días (+8/15), no-shows 8 sem (+8/15), adherencia declining (+8/15), facturas pendientes (+5/10)
+- Niveles: Low ≤30, Medium 31–60, High ≥61
+- `suggestedSequence`: "no_show" (≥1 no-show reciente + HIGH) o "reactivation" (HIGH sin no-shows recientes + hay cancelaciones)
+- Warning "Fase crítica" cuando HIGH + ≤3 sesiones completadas
+- Panel `AbandonmentRiskPanel.tsx` en ficha de paciente
+- Tests: 9 casos covering todos los paths
+
 # Estado vivo del proyecto — PsicoGestión
 
 > **Bus de memoria entre agentes.** Leer SIEMPRE antes de tocar código; el
