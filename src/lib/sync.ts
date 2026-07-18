@@ -21,6 +21,7 @@ import {
   templateToRow, notificationToRow, genogramToRow, auditToRow,
   rowToPatient, rowToNote, rowToAppointment, rowToInvoice, rowToReport,
   rowToTemplate, rowToNotification, rowToGenogram, rowToAudit, rowToPortalToken,
+  suggestionFeedbackToRow, rowToSuggestionFeedback,
 } from "./mappers";
 
 let syncing = false;
@@ -69,6 +70,10 @@ function buildRow(table: string, id: string, ownerId: string): Record<string, an
     case "audit_logs": {
       const a = localDB.getAuditLogs().find(x => x.id === id);
       return a ? { ...auditToRow(a), owner_id: ownerId } : null;
+    }
+    case "suggestion_feedback": {
+      const f = localDB.getSuggestionFeedback().find(x => x.id === id);
+      return f ? { ...suggestionFeedbackToRow(f), owner_id: ownerId } : null;
     }
     default:
       return null;
@@ -204,6 +209,7 @@ async function pullAll(): Promise<void> {
   // crea el servidor al enviar el recordatorio); por eso no está en `buildRow`
   // ni en `RECONCILABLE`.
   await pullTable("portal_tokens", rowToPortalToken, t => localDB.savePortalToken(t));
+  await pullTable("suggestion_feedback", rowToSuggestionFeedback, f => localDB.upsertSuggestionFeedback(f));
   materializeAssessmentResults();
   await reconcileDeletions();
 }

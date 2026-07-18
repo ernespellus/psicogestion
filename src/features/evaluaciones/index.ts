@@ -18,6 +18,7 @@ export { default as InitialInterviewForm } from "./InitialInterviewForm";
 export { default as ProcessTimeline } from "./ProcessTimeline";
 export { default as PatientHypothesesPanel } from "./PatientHypothesesPanel";
 export { default as DiagnosisProposalModal } from "./DiagnosisProposalModal";
+export { default as ClinicalSupervisorPanel } from "./ClinicalSupervisorPanel";
 export type { NoteMeta } from "./EvaluationHub";
 export { useDecisionFlow } from "./useDecisionFlow";
 export type { HypothesisState, CriterionState, UseDecisionFlowResult, UseDecisionFlowOptions } from "./useDecisionFlow";

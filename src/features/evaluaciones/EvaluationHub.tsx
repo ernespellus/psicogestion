@@ -23,6 +23,7 @@ import InitialInterviewForm from "./InitialInterviewForm";
 import PatientHypothesesPanel from "./PatientHypothesesPanel";
 import MotivoConsultaTriage from "./MotivoConsultaTriage";
 import DiagnosisCloseGate, { shouldRequireDiagnosisGate, HIGH_SCORE_THRESHOLD } from "./DiagnosisCloseGate";
+import ClinicalSupervisorPanel from "./ClinicalSupervisorPanel";
 import DiagnosisProposalModal from "./DiagnosisProposalModal";
 import type { HypothesisState } from "./useDecisionFlow";
 import type { RedFlag } from "../../utils/redFlags";
@@ -40,6 +41,8 @@ interface EvaluationHubProps {
   onPatientUpdated: (patient: Patient) => void;
   /** Volver a la Ficha Clínica (para leer notas completas). */
   onGoToFicha: () => void;
+  /** Último evolutionScore disponible (de la nota más reciente con score &gt; 0). */
+  latestEvolutionScore?: number;
 }
 
 /** Adapta las hipótesis agregadas al contrato del gate (solo usa id/label/score). */
@@ -56,7 +59,7 @@ function toHypothesisStates(hypotheses: AggregatedHypothesis[]): HypothesisState
   }));
 }
 
-export default function EvaluationHub({ patient, notesMeta, onOpenGuidedFlow, onPatientUpdated, onGoToFicha }: EvaluationHubProps) {
+export default function EvaluationHub({ patient, notesMeta, onOpenGuidedFlow, onPatientUpdated, onGoToFicha, latestEvolutionScore }: EvaluationHubProps) {
   const state = deriveEvaluationProcess(patient, notesMeta.length);
   // Cierre desde el panel agregado: gate reflexivo (si procede) → modal de propuesta.
   const [proposing, setProposing] = useState<AggregatedHypothesis | null>(null);
@@ -153,6 +156,14 @@ export default function EvaluationHub({ patient, notesMeta, onOpenGuidedFlow, on
           setProposing(h);
           setGatePassed(false);
         }}
+      />
+
+      {/* Supervisor clínico IA (PSI-22, Phase A): colapsado por defecto. */}
+      <ClinicalSupervisorPanel
+        patient={patient}
+        hypotheses={state.hypotheses}
+        pastEvaluations={patient.pastEvaluations ?? []}
+        latestEvolutionScore={latestEvolutionScore}
       />
 
       {proposing && needsGate && !gatePassed && (

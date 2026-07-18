@@ -46,6 +46,14 @@ import ClinicalNotesList from "./patient-details/ClinicalNotesList";
 import PatientAuditLog from "./patient-details/PatientAuditLog";
 import PsychometricChart from "./patient-details/PsychometricChart";
 import SendScaleLinkModal from "./patient-details/SendScaleLinkModal";
+import ProfileCard from "./patient-details/ProfileCard";
+import TreatmentPlan from "./patient-details/TreatmentPlan";
+import DiagnosticsPanel from "./patient-details/DiagnosticsPanel";
+import GenogramShortcut from "./patient-details/GenogramShortcut";
+import SessionModal from "./patient-details/SessionModal";
+import ScheduleModal from "./patient-details/ScheduleModal";
+import DeleteEvaluationModal from "./patient-details/DeleteEvaluationModal";
+import AdendaModal from "./patient-details/AdendaModal";
 import { DecisionFlowAssistant, MotivoConsultaTriage, EvaluationHub } from "../features/evaluaciones";
 import { createAssessmentLink } from "../lib/assessmentApi";
 
@@ -1210,672 +1218,66 @@ export default function PatientDetailsPage({
 
           {/* Grid Layout: Profile Details / Motivo de consulta vs Clinical History */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            
+
             {/* Left Column: Metadata & Patient Data Form */}
             <div className="lg:col-span-1 space-y-4">
-              
-              {/* Profile Card & Info Form */}
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-3">
-                <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800/60">
-                  <h3 className="font-bold text-slate-800 dark:text-white text-xs uppercase tracking-wider flex items-center gap-1.5 font-display">
-                    <User className="h-4 w-4 text-teal-600" />
-                    Ficha de Filiación
-                  </h3>
-                  
-                  {!isEditingPatient ? (
-                    <button
-                      onClick={() => setIsEditingPatient(true)}
-                      className="text-[10px] text-teal-600 hover:text-teal-700 dark:text-teal-400 font-bold hover:underline"
-                    >
-                      Editar Ficha
-                    </button>
-                  ) : (
-                    <div className="flex gap-1.5">
-                      <button
-                        onClick={() => setIsEditingPatient(false)}
-                        className="text-[10px] text-slate-400 font-bold"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        onClick={handleSavePatientDetails}
-                        className="text-[10px] text-teal-600 font-bold font-sans"
-                      >
-                        Guardar
-                      </button>
-                    </div>
-                  )}
-                </div>
 
-                {!isEditingPatient ? (
-                  <div className="space-y-3 text-xs">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="bg-slate-50/50 dark:bg-slate-950/20 p-2 rounded border border-slate-100 dark:border-slate-850">
-                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">DNI / Documento</span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
-                          {patient.dni || <span className="text-slate-400 italic font-sans text-[10px]">No asignado</span>}
-                        </span>
-                      </div>
+              <ProfileCard
+                patient={patient}
+                isEditingPatient={isEditingPatient}
+                editName={editName}
+                editDni={editDni}
+                editDob={editDob}
+                editPhone={editPhone}
+                editEmail={editEmail}
+                editAdherence={editAdherence}
+                editAdherenceManual={editAdherenceManual}
+                editMotivo={editMotivo}
+                editEmergency={editEmergency}
+                editGuardian={editGuardian}
+                onSetEditing={setIsEditingPatient}
+                onEditName={setEditName}
+                onEditDni={setEditDni}
+                onEditDob={setEditDob}
+                onEditPhone={setEditPhone}
+                onEditEmail={setEditEmail}
+                onEditAdherence={setEditAdherence}
+                onEditAdherenceManual={setEditAdherenceManual}
+                onEditMotivo={setEditMotivo}
+                onEditEmergency={setEditEmergency}
+                onEditGuardian={setEditGuardian}
+                onSave={handleSavePatientDetails}
+                looksLikeDNI={looksLikeDNI}
+                isValidDNI={isValidDNI}
+                findDuplicateByDNI={findDuplicateByDNI}
+                onPatientUpdated={(p) => { setPatient(p); onPatientUpdated(); }}
+                getAge={getAge}
+                onOpenFlow={(flowId, triage) => {
+                  setFlowAssistantInitialFlowId(flowId);
+                  setFlowAssistantTriage(triage);
+                  setShowDecisionFlowAssistant(true);
+                }}
+                handleToggleRiskFlag={handleToggleRiskFlag}
+              />
 
-                      <div className="bg-slate-50/50 dark:bg-slate-950/20 p-2 rounded border border-slate-100 dark:border-slate-850">
-                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">F. Nacimiento</span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
-                          {patient.dateOfBirth ? new Date(patient.dateOfBirth).toLocaleDateString("es-ES") : "No asignado"}
-                        </span>
-                      </div>
-                    </div>
+              <TreatmentPlan
+                patient={patient}
+                newObjectiveText={newObjectiveText}
+                onNewObjectiveTextChange={setNewObjectiveText}
+                onAddObjective={handleAddObjective}
+                onCycleObjective={handleCycleObjective}
+                onDeleteObjective={handleDeleteObjective}
+              />
 
-                    <div className="bg-slate-50/50 dark:bg-slate-950/20 p-2.5 rounded border border-slate-100 dark:border-slate-850 space-y-1">
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Nivel de Adherencia</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">
-                        {patient.adherence || "Alta"}
-                      </span>
-                      <span className="text-[9px] text-slate-400 italic block">
-                        {patient.adherenceManual ? "Fijada manualmente" : "Calculada automáticamente según asistencia"}
-                      </span>
-                    </div>
+              <DiagnosticsPanel
+                patient={patient}
+                onPatientUpdated={(p) => { setPatient(p); onPatientUpdated(); }}
+              />
 
-                    <div className="bg-slate-50/50 dark:bg-slate-950/20 p-2.5 rounded border border-slate-100 dark:border-slate-850 space-y-1">
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Motivo de Consulta</span>
-                      <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-[11px] whitespace-pre-wrap">
-                        {patient.customFields?.["Motivo de Consulta"] || <span className="text-slate-400 italic">Sin registrar</span>}
-                      </p>
-                    </div>
-
-                    {/* Triaje de motivo de consulta (PSI-48, ADR-16): matching local
-                        de síntomas siempre + IA opcional con consentimiento; abre el
-                        asistente de flujo de decisión precargado. */}
-                    <MotivoConsultaTriage
-                      patient={patient}
-                      onOpenFlow={(flowId, triage) => {
-                        setFlowAssistantInitialFlowId(flowId);
-                        setFlowAssistantTriage(triage);
-                        setShowDecisionFlowAssistant(true);
-                      }}
-                    />
-
-                    <div className="border-t border-slate-100 dark:border-slate-800/65 pt-2.5 space-y-2">
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Contacto Teléfono:</span>
-                        <span className="font-medium text-slate-700 dark:text-slate-300">{patient.phone || "Sin teléfono"}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Correo Electrónico:</span>
-                        <span className="font-medium text-slate-700 dark:text-slate-300 truncate max-w-[150px]">{patient.email || "Sin email"}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Género Registrado:</span>
-                        <span className="font-medium text-slate-700 dark:text-slate-300">{patient.gender}</span>
-                      </div>
-                    </div>
-
-                    {/* Consentimientos: tratamiento (obligatorio), notificaciones e IA */}
-                    <div className="border-t border-slate-100 dark:border-slate-800/65 pt-2.5 space-y-1.5">
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Consentimientos</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const granted = !patient.treatmentConsent;
-                          const updated = { ...patient, treatmentConsent: granted, treatmentConsentDate: granted ? new Date().toISOString() : undefined };
-                          localDB.savePatient(updated);
-                          setPatient(updated);
-                        }}
-                        className={`w-full flex items-center justify-between px-2 py-1 rounded text-[10px] font-semibold cursor-pointer transition-colors ${
-                          patient.treatmentConsent
-                            ? "bg-emerald-50 dark:bg-emerald-950/25 text-emerald-700 dark:text-emerald-400"
-                            : "bg-red-50 dark:bg-red-950/25 text-red-700 dark:text-red-400"
-                        }`}
-                      >
-                        <span>Consentimiento de tratamiento</span>
-                        <span>{patient.treatmentConsent ? "Otorgado" : "Falta"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const granted = !patient.notificationConsent;
-                          const updated = { ...patient, notificationConsent: granted, notificationConsentDate: granted ? new Date().toISOString() : undefined };
-                          localDB.savePatient(updated);
-                          setPatient(updated);
-                        }}
-                        className={`w-full flex items-center justify-between px-2 py-1 rounded text-[10px] font-semibold cursor-pointer transition-colors ${
-                          patient.notificationConsent
-                            ? "bg-emerald-50 dark:bg-emerald-950/25 text-emerald-700 dark:text-emerald-400"
-                            : "bg-slate-100 dark:bg-slate-800 text-slate-500"
-                        }`}
-                      >
-                        <span>Notificaciones (email/WhatsApp)</span>
-                        <span>{patient.notificationConsent ? "Otorgado" : "Sin consentimiento"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const granted = !patient.aiProcessingConsent;
-                          const updated = { ...patient, aiProcessingConsent: granted, aiProcessingConsentDate: granted ? new Date().toISOString() : undefined };
-                          localDB.savePatient(updated);
-                          setPatient(updated);
-                        }}
-                        className={`w-full flex items-center justify-between px-2 py-1 rounded text-[10px] font-semibold cursor-pointer transition-colors ${
-                          patient.aiProcessingConsent
-                            ? "bg-emerald-50 dark:bg-emerald-950/25 text-emerald-700 dark:text-emerald-400"
-                            : "bg-slate-100 dark:bg-slate-800 text-slate-500"
-                        }`}
-                      >
-                        <span>Procesamiento con IA (Gemini)</span>
-                        <span>{patient.aiProcessingConsent ? "Otorgado" : "Sin consentimiento"}</span>
-                      </button>
-                    </div>
-
-                    {/* Contacto de emergencia y tutor legal */}
-                    <div className="border-t border-slate-100 dark:border-slate-800/65 pt-2.5 space-y-1.5">
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Contactos vinculados</span>
-                      <div className="flex items-start gap-1.5 text-[10.5px]">
-                        <Phone className="h-3 w-3 text-slate-400 mt-0.5 shrink-0" />
-                        <div>
-                          <span className="text-slate-400 block text-[9px] uppercase font-bold">Contacto de emergencia</span>
-                          {patient.emergencyContact?.name ? (
-                            <span className="text-slate-700 dark:text-slate-300 font-medium">
-                              {patient.emergencyContact.name}
-                              {patient.emergencyContact.relationship && ` (${patient.emergencyContact.relationship})`}
-                              {patient.emergencyContact.phone && ` · ${patient.emergencyContact.phone}`}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 italic">No registrado</span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-start gap-1.5 text-[10.5px]">
-                        <ShieldCheck className="h-3 w-3 text-slate-400 mt-0.5 shrink-0" />
-                        <div>
-                          <span className="text-slate-400 block text-[9px] uppercase font-bold">Tutor legal (menores)</span>
-                          {patient.legalGuardian?.name ? (
-                            <span className="text-slate-700 dark:text-slate-300 font-medium">
-                              {patient.legalGuardian.name}
-                              {patient.legalGuardian.relationship && ` (${patient.legalGuardian.relationship})`}
-                              {patient.legalGuardian.phone && ` · ${patient.legalGuardian.phone}`}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 italic">No registrado</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Alertas de riesgo clínico (guardado inmediato) */}
-                    <div className="border-t border-slate-100 dark:border-slate-800/65 pt-2.5 space-y-1.5">
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Alertas de riesgo</span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {RISK_FLAGS.map(flag => {
-                          const active = (patient.riskFlags || []).includes(flag);
-                          return (
-                            <button
-                              key={flag}
-                              type="button"
-                              onClick={() => handleToggleRiskFlag(flag)}
-                              className={`px-2 py-1 rounded text-[9px] font-bold uppercase tracking-wide border cursor-pointer transition-colors ${
-                                active
-                                  ? "bg-red-600 text-white border-red-700"
-                                  : "bg-slate-50 dark:bg-slate-950 text-slate-400 border-slate-200 dark:border-slate-800 hover:border-red-300"
-                              }`}
-                            >
-                              {flag}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5 text-xs">
-                    <div>
-                      <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Nombre Completo</label>
-                      <input
-                        type="text"
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">DNI</label>
-                        <input
-                          type="text"
-                          value={editDni}
-                          onChange={(e) => setEditDni(e.target.value)}
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono"
-                          placeholder="Ej: 12345678A"
-                        />
-                        {editDni && looksLikeDNI(editDni) && !isValidDNI(editDni) && (
-                          <p className="text-[8.5px] text-amber-600 dark:text-amber-400 mt-0.5 font-semibold">
-                            ⚠ Letra de control no válida
-                          </p>
-                        )}
-                        {editDni && findDuplicateByDNI(editDni, localDB.getPatients(), patient.id) && (
-                          <p className="text-[8.5px] text-red-600 dark:text-red-400 mt-0.5 font-semibold">
-                            ⚠ Otro expediente ya usa este documento
-                          </p>
-                        )}
-                      </div>
-
-                      <div>
-                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">F. Nacimiento</label>
-                        <input
-                          type="date"
-                          value={editDob}
-                          onChange={(e) => setEditDob(e.target.value)}
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-0.5">
-                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Nivel de Adherencia</label>
-                        <label className="flex items-center gap-1 text-[9px] text-slate-500 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={editAdherenceManual}
-                            onChange={(e) => setEditAdherenceManual(e.target.checked)}
-                            className="h-3 w-3 rounded"
-                          />
-                          Fijar manualmente
-                        </label>
-                      </div>
-                      <select
-                        value={editAdherence}
-                        disabled={!editAdherenceManual}
-                        onChange={(e) => setEditAdherence(e.target.value as any)}
-                        className="w-full px-1.5 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <option value="Alta">Alta</option>
-                        <option value="Media">Media</option>
-                        <option value="Baja">Baja</option>
-                      </select>
-                      {!editAdherenceManual && (
-                        <p className="text-[8.5px] text-slate-400 italic mt-0.5">Se recalcula automáticamente según la asistencia registrada en la Agenda.</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Motivo de Consulta</label>
-                      <textarea
-                        rows={3}
-                        value={editMotivo}
-                        onChange={(e) => setEditMotivo(e.target.value)}
-                        className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-sans"
-                        placeholder="Registra el motivo o problemática del paciente..."
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Teléfono</label>
-                        <input
-                          type="text"
-                          value={editPhone}
-                          onChange={(e) => setEditPhone(e.target.value)}
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Email</label>
-                        <input
-                          type="text"
-                          value={editEmail}
-                          onChange={(e) => setEditEmail(e.target.value)}
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Contacto de emergencia */}
-                    <div className="border-t border-slate-100 dark:border-slate-800/65 pt-2 space-y-1.5">
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Contacto de Emergencia</span>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="text"
-                          value={editEmergency.name}
-                          onChange={(e) => setEditEmergency({ ...editEmergency, name: e.target.value })}
-                          placeholder="Nombre"
-                          className="col-span-2 w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white"
-                        />
-                        <input
-                          type="text"
-                          value={editEmergency.phone}
-                          onChange={(e) => setEditEmergency({ ...editEmergency, phone: e.target.value })}
-                          placeholder="Teléfono"
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono"
-                        />
-                        <input
-                          type="text"
-                          value={editEmergency.relationship || ""}
-                          onChange={(e) => setEditEmergency({ ...editEmergency, relationship: e.target.value })}
-                          placeholder="Relación (madre, cónyuge…)"
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Tutor legal (menores) */}
-                    <div className="border-t border-slate-100 dark:border-slate-800/65 pt-2 space-y-1.5">
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Tutor Legal (menores)</span>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="text"
-                          value={editGuardian.name}
-                          onChange={(e) => setEditGuardian({ ...editGuardian, name: e.target.value })}
-                          placeholder="Nombre"
-                          className="col-span-2 w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white"
-                        />
-                        <input
-                          type="text"
-                          value={editGuardian.phone}
-                          onChange={(e) => setEditGuardian({ ...editGuardian, phone: e.target.value })}
-                          placeholder="Teléfono"
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono"
-                        />
-                        <input
-                          type="text"
-                          value={editGuardian.relationship || ""}
-                          onChange={(e) => setEditGuardian({ ...editGuardian, relationship: e.target.value })}
-                          placeholder="Relación (padre, madre…)"
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleSavePatientDetails}
-                      className="w-full py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs font-semibold cursor-pointer"
-                    >
-                      Guardar Ficha Filiación
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Plan de Tratamiento: objetivos con seguimiento de estado */}
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-3">
-                <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800/60">
-                  <h3 className="font-bold text-slate-800 dark:text-white text-xs uppercase tracking-wider flex items-center gap-1.5 font-display">
-                    <Target className="h-4 w-4 text-teal-600" />
-                    Plan de Tratamiento
-                  </h3>
-                  {(patient.treatmentObjectives || []).length > 0 && (
-                    <span className="text-[9px] font-mono text-slate-400">
-                      {(patient.treatmentObjectives || []).filter(o => o.status === "logrado").length}/{(patient.treatmentObjectives || []).length} logrados
-                    </span>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  {(patient.treatmentObjectives || []).length === 0 && (
-                    <p className="text-[11px] text-slate-400 italic">
-                      Sin objetivos registrados. Añade los objetivos terapéuticos para hacer seguimiento del progreso.
-                    </p>
-                  )}
-                  {(patient.treatmentObjectives || []).map(obj => (
-                    <div key={obj.id} className="flex items-start gap-2 p-2 rounded border border-slate-100 dark:border-slate-850 bg-slate-50/50 dark:bg-slate-950/20">
-                      <button
-                        type="button"
-                        onClick={() => handleCycleObjective(obj.id)}
-                        title="Cambiar estado (pendiente → en curso → logrado)"
-                        className={`shrink-0 px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                          obj.status === "logrado"
-                            ? "bg-emerald-500 text-white"
-                            : obj.status === "en_curso"
-                              ? "bg-amber-500 text-white"
-                              : "bg-slate-200 dark:bg-slate-800 text-slate-500"
-                        }`}
-                      >
-                        {obj.status === "logrado" ? "Logrado" : obj.status === "en_curso" ? "En curso" : "Pendiente"}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <p className={`text-[11px] leading-snug ${obj.status === "logrado" ? "text-slate-400 line-through" : "text-slate-700 dark:text-slate-300"}`}>
-                          {obj.text}
-                        </p>
-                        <span className="text-[8px] text-slate-400 font-mono">
-                          Desde {new Date(obj.createdDate).toLocaleDateString("es-ES")}
-                          {obj.achievedDate && ` · Logrado el ${new Date(obj.achievedDate).toLocaleDateString("es-ES")}`}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteObjective(obj.id)}
-                        className="shrink-0 text-slate-300 hover:text-red-500 cursor-pointer text-xs font-bold"
-                        title="Eliminar objetivo"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={newObjectiveText}
-                    onChange={(e) => setNewObjectiveText(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddObjective(); } }}
-                    placeholder="Nuevo objetivo terapéutico..."
-                    className="flex-1 px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[11px] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-1 focus:ring-teal-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddObjective}
-                    disabled={!newObjectiveText.trim()}
-                    className="px-2.5 py-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white rounded text-[11px] font-bold cursor-pointer"
-                  >
-                    Añadir
-                  </button>
-                </div>
-              </div>
-
-              {/* Diagnósticos del Paciente CIE-11 */}
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-3">
-                <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800/60">
-                  <h3 className="font-bold text-slate-800 dark:text-white text-xs uppercase tracking-wider flex items-center gap-1.5 font-display">
-                    <ShieldCheck className="h-4 w-4 text-indigo-600" />
-                    Diagnósticos CIE-11
-                  </h3>
-                </div>
-
-                <div className="space-y-2.5">
-                  {!patient.diagnoses || patient.diagnoses.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 italic">
-                      No hay diagnósticos registrados para este paciente. Puedes asociar un diagnóstico CIE-11 al registrar una sesión clínica.
-                    </p>
-                  ) : (
-                    patient.diagnoses.map((diag) => {
-                      const isPending = !diag.validatedWithTests;
-                      const isInlineValidating = validatingDiagId === diag.id;
-                      const lifecycleStatus = diag.status || "activo";
-
-                      return (
-                        <div key={diag.id} className="p-2.5 rounded border border-slate-150 dark:border-slate-850 bg-slate-50/50 dark:bg-slate-950/20 space-y-2">
-                          <div className="flex items-start justify-between gap-1.5">
-                            <div className="w-full">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => handleTogglePrimaryDiagnosis(diag.id)}
-                                  title={diag.isPrimary ? "Diagnóstico principal (clic para desmarcar)" : "Marcar como diagnóstico principal"}
-                                  className="cursor-pointer shrink-0"
-                                >
-                                  <Star className={`h-3.5 w-3.5 ${diag.isPrimary ? "fill-amber-400 text-amber-500" : "text-slate-300 dark:text-slate-700"}`} />
-                                </button>
-                                <span className="text-[10px] font-mono font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.2 rounded shrink-0">
-                                  {diag.code}
-                                </span>
-                                <h4 className="font-bold text-slate-800 dark:text-slate-100 text-[11px] leading-tight">
-                                  {diag.name}
-                                </h4>
-                                <select
-                                  value={lifecycleStatus}
-                                  onChange={(e) => handleSetDiagnosisStatus(diag.id, e.target.value as any)}
-                                  className={`ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded border cursor-pointer ${
-                                    lifecycleStatus === "activo"
-                                      ? "bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900/40"
-                                      : lifecycleStatus === "remision"
-                                        ? "bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/40"
-                                        : "bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700"
-                                  }`}
-                                >
-                                  <option value="activo">Activo</option>
-                                  <option value="remision">En remisión</option>
-                                  <option value="resuelto">Resuelto</option>
-                                </select>
-                              </div>
-                              <span className="text-[9px] text-slate-400 block mt-0.5 font-mono">
-                                Registrado el {new Date(diag.date).toLocaleDateString("es-ES")}
-                                {diag.closedDate && ` • Cerrado el ${new Date(diag.closedDate).toLocaleDateString("es-ES")}`}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Status Badge */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-850/60">
-                            {isPending ? (
-                              <div className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 font-bold bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded">
-                                <AlertTriangle className="h-3 w-3 shrink-0" />
-                                <span>Diagnóstico pendiente de validar</span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 rounded">
-                                <Check className="h-3 w-3 shrink-0" />
-                                <span>Validado con pruebas</span>
-                              </div>
-                            )}
-
-                            {isPending && !isInlineValidating && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setValidatingDiagId(diag.id);
-                                  setInlineSelectedTests([]);
-                                }}
-                                className="text-[10px] text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 font-bold underline cursor-pointer"
-                              >
-                                Validar ahora
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Inline Validation form */}
-                          {isInlineValidating && (
-                            <div className="pt-2 border-t border-indigo-100 dark:border-indigo-950/40 space-y-2">
-                              <span className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider">
-                                Selecciona las pruebas administradas:
-                              </span>
-                              {getPatientPassedInstrumentDetails().length === 0 ? (
-                                <div className="p-2.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-250 dark:border-amber-900/40 rounded text-[9.5px] text-amber-800 dark:text-amber-300 space-y-1">
-                                  <p className="font-bold flex items-center gap-1 text-[9.5px]">
-                                    <AlertCircle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                                    <span>Sin evaluaciones pasadas registradas</span>
-                                  </p>
-                                  <p className="leading-normal">
-                                    No se han encontrado pruebas o baremos marcados como <strong>"Pasado / Aplicado"</strong> en el historial clínico de este paciente.
-                                  </p>
-                                  <p className="leading-normal font-medium text-slate-500 dark:text-slate-400">
-                                    Primero debes registrar una evaluación como "Pasado" en la pestaña de Evaluaciones para poder validar el diagnóstico con esas pruebas.
-                                  </p>
-                                </div>
-                              ) : (
-                                <div className="grid grid-cols-1 gap-1.5 text-[10px] max-h-48 overflow-y-auto pr-1">
-                                  {getPatientPassedInstrumentDetails().map((testDetail) => {
-                                    const isChecked = inlineSelectedTests.includes(testDetail.name);
-                                    return (
-                                      <label key={`inline-${testDetail.name}`} className="flex items-start gap-1.5 p-1.5 border border-slate-100 dark:border-slate-800 rounded bg-white dark:bg-slate-900/40 cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
-                                        <input
-                                          type="checkbox"
-                                          checked={isChecked}
-                                          onChange={(e) => {
-                                            if (e.target.checked) {
-                                              setInlineSelectedTests([...inlineSelectedTests, testDetail.name]);
-                                            } else {
-                                              setInlineSelectedTests(inlineSelectedTests.filter(t => t !== testDetail.name));
-                                            }
-                                          }}
-                                          className="h-3.5 w-3.5 text-indigo-600 focus:ring-indigo-500 border-slate-300 rounded mt-0.5 shrink-0"
-                                        />
-                                        <div className="leading-tight">
-                                          <span className="font-semibold text-slate-850 dark:text-slate-200">
-                                            {testDetail.name}
-                                          </span>
-                                          <div className="text-[8.5px] text-slate-400 flex flex-col gap-0.5 mt-0.5 font-mono">
-                                            <span>Aplicado: {new Date(testDetail.date).toLocaleDateString("es-ES")}</span>
-                                            {testDetail.scores && (
-                                              <span className="text-teal-600 dark:text-teal-400 font-bold">Baremos: {testDetail.scores}</span>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </label>
-                                    );
-                                  })}
-                                </div>
-                              )}
-
-                              <div className="flex justify-end gap-1.5 pt-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setValidatingDiagId(null)}
-                                  className="px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-[9px] text-slate-500"
-                                >
-                                  Cancelar
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={getPatientPassedInstrumentDetails().length === 0}
-                                  onClick={() => handleInlineValidate(diag.id)}
-                                  className="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded text-[9px] font-bold"
-                                >
-                                  Confirmar
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Render tests administered if validated */}
-                          {!isPending && diag.testsAdministered && diag.testsAdministered.length > 0 && (
-                            <div className="mt-1 bg-white dark:bg-slate-900/40 p-1.5 rounded border border-slate-100 dark:border-slate-850">
-                              <span className="text-[9px] font-bold text-slate-400 block uppercase tracking-wider">
-                                Pruebas Administradas:
-                              </span>
-                              <ul className="list-disc list-inside text-[9.5px] text-slate-600 dark:text-slate-300 space-y-0.5 mt-0.5 font-sans leading-tight pl-0.5">
-                                {diag.testsAdministered.map((test, index) => (
-                                  <li key={index} className="truncate" title={test}>
-                                    {test}
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Genogram Summary Box Shortcut */}
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-2.5">
-                <div className="flex justify-between items-center pb-1">
-                  <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Genograma Sistémico</h4>
-                  <span className="text-[9px] font-mono text-emerald-500 font-bold bg-emerald-50 dark:bg-emerald-950/20 px-1 py-0.2 rounded">Soporte Activo</span>
-                </div>
-                <p className="text-[11px] text-slate-500 leading-normal">
-                  Dibuja la estructura de la familia de {patient.name.split(" ")[0]}, añade padres, parejas, hermanos, decesos y analiza dinámicas relacionales (muy unidos, conflictivo, distante) según los lineamientos oficiales.
-                </p>
-                <button
-                  onClick={() => setActiveSubTab("genograma")}
-                  className="w-full py-1.5 border border-teal-500 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-600 dark:text-teal-400 rounded text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1"
-                >
-                  <Activity className="h-4 w-4" />
-                  <span>Configurar Genograma Familiar</span>
-                </button>
-              </div>
+              <GenogramShortcut
+                patientName={patient.name}
+                onOpenGenogram={() => setActiveSubTab("genograma")}
+              />
 
             </div>
 
@@ -2005,6 +1407,7 @@ export default function PatientDetailsPage({
         <EvaluationHub
           patient={patient}
           notesMeta={notes.map(n => ({ id: n.id, date: n.date, title: n.title }))}
+          latestEvolutionScore={notes.find(n => n.evolutionScore > 0)?.evolutionScore}
           onOpenGuidedFlow={(flowId, triage) => {
             setFlowAssistantInitialFlowId(flowId);
             setFlowAssistantTriage(triage);

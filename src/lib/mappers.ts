@@ -9,12 +9,13 @@
 import {
   Patient, SessionNote, Appointment, Invoice, ClinicalReport,
   ClinicalTemplate, SystemNotification, Genogram, AuditLogEntry, PortalToken,
+  SuggestionFeedback,
 } from "../types";
 
 export type SyncTable =
   | "patients" | "session_notes" | "appointments" | "invoices"
   | "reports" | "templates" | "notifications" | "genograms" | "audit_logs"
-  | "portal_tokens";
+  | "portal_tokens" | "suggestion_feedback";
 
 // --- Patients ---------------------------------------------------------------
 export const patientToRow = (p: Patient) => ({
@@ -304,4 +305,27 @@ export const rowToPortalToken = (r: any): PortalToken => ({
   expiresAt: r.expires_at, usedAt: r.used_at ?? undefined,
   action: r.action ?? undefined, createdAt: r.created_at ?? new Date().toISOString(),
   meta: r.meta ?? undefined,
+});
+
+// --- Suggestion feedback (PSI-22) -------------------------------------------
+export const suggestionFeedbackToRow = (f: SuggestionFeedback) => ({
+  id: f.id,
+  patient_id: f.patientId,
+  suggestion_hash: f.suggestionHash,
+  target_type: f.targetType,
+  target_id: f.targetId,
+  verdict: f.verdict,
+  reason: f.reason ?? null,
+  timestamp: f.timestamp,
+});
+
+export const rowToSuggestionFeedback = (r: any): SuggestionFeedback => ({
+  id: r.id,
+  patientId: r.patient_id,
+  suggestionHash: r.suggestion_hash,
+  targetType: r.target_type,
+  targetId: r.target_id,
+  verdict: r.verdict,
+  reason: r.reason ?? undefined,
+  timestamp: r.timestamp,
 });

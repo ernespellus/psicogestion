@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken } from "../types";
+import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken, SuggestionFeedback } from "../types";
 
 // Key for storage
 const STORAGE_KEYS = {
@@ -22,6 +22,7 @@ const STORAGE_KEYS = {
   SYNC_ERRORS: "psico_sync_errors",
   PORTAL_TOKENS: "psico_portal_tokens",
   MATERIALIZED_ASSESSMENTS: "psico_materialized_assessments",
+  SUGGESTION_FEEDBACK: "psico_suggestion_feedback",
 };
 
 // Operación pendiente de sincronizar con Supabase (modo offline-first).
@@ -974,6 +975,36 @@ class LocalDB {
     if (!changed) return;
     this.set(STORAGE_KEYS.AUDIT_LOGS, updated);
     updated.forEach(l => this.enqueue("audit_logs", "upsert", l.id));
+  }
+
+  // -------------------------------------------------------------------------
+  // Suggestion feedback (PSI-22)
+  // -------------------------------------------------------------------------
+
+  getSuggestionFeedback(): SuggestionFeedback[] {
+    return this.get<SuggestionFeedback[]>(STORAGE_KEYS.SUGGESTION_FEEDBACK, []);
+  }
+
+  /** Feedback sobre una sugerencia del Supervisor IA (aceptado/descartado + razón).
+   *  Se sincroniza a Supabase como tabla `suggestion_feedback`. */
+  addSuggestionFeedback(feedback: Omit<SuggestionFeedback, "id" | "timestamp">): SuggestionFeedback {
+    const feedbacks = this.getSuggestionFeedback();
+    const entry: SuggestionFeedback = {
+      ...feedback,
+      id: `sf-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+      timestamp: new Date().toISOString(),
+    };
+    feedbacks.unshift(entry);
+    this.set(STORAGE_KEYS.SUGGESTION_FEEDBACK, feedbacks);
+    this.enqueue("suggestion_feedback", "upsert", entry.id);
+    return entry;
+  }
+
+  /** Actualiza el feedback de una sugerencia ya existente ( idempotente). */
+  upsertSuggestionFeedback(entry: SuggestionFeedback): void {
+    const feedbacks = this.getSuggestionFeedback().filter(f => f.id !== entry.id);
+    feedbacks.unshift(entry);
+    this.set(STORAGE_KEYS.SUGGESTION_FEEDBACK, feedbacks);
   }
 }
 

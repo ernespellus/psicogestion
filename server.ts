@@ -250,6 +250,151 @@ esté en el diccionario cerrado anterior; si ninguno aplica, devuelve una lista 
   }
 });
 
+// 4c. Supervisor clínico IA — Phase A: hipótesis, instrumentos, señales de alerta (PSI-22).
+// Requiere `aiProcessingConsent` del paciente (verificado SERVER-SIDE contra la BD, no se
+// confía en el cliente). Sin consentimiento, 403 y la UI sigue funcionando con PSI-21.
+// La IA recibe SOLO datos estructurados y minimizados — jamás texto libre de notas clínicas.
+app.post("/api/gemini/clinical-suggestions", requireAuth, async (req, res) => {
+  const {
+    patientId, age, diagnoses, psychometricResults, latestEvolutionScore, hypotheses, knowledgeHash,
+  } = req.body as {
+    patientId?: string; age?: number; diagnoses?: { code: string; name: string }[];
+    psychometricResults?: { instrument: string; rawScore: number; date: string; severity?: string }[];
+    latestEvolutionScore?: number;
+    hypotheses?: { id: string; label: string; score: number; metCriteria: string[]; missingCriteria: string[] }[];
+    knowledgeHash?: string;
+  };
+
+  if (!patientId || typeof patientId !== "string") {
+    return res.status(400).json({ error: "patientId requerido", code: "NO_PATIENT_ID" });
+  }
+  if (!age || typeof age !== "number" || age < 0) {
+    return res.status(400).json({ error: "Edad inválida", code: "INVALID_AGE" });
+  }
+  if (!Array.isArray(diagnoses) || diagnoses.length === 0) {
+    return res.status(400).json({ error: "Diagnósticos requeridos", code: "NO_DIAGNOSES" });
+  }
+  if (!Array.isArray(hypotheses) || hypotheses.length === 0) {
+    return res.status(400).json({ error: "Hipótesis requeridas", code: "NO_HYPOTHESES" });
+  }
+
+  // Verificación server-side del consentimiento (RGPD, base legal).
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  const { data: patient, error: patientError } = await supabaseAdmin
+    .from("patients")
+    .select("ai_processing_consent")
+    .eq("id", patientId)
+    .eq("owner_id", (req as any).userId)
+    .single();
+  if (patientError || !patient) {
+    return res.status(404).json({ error: "Paciente no encontrado", code: "PATIENT_NOT_FOUND" });
+  }
+  if (patient.ai_processing_consent !== true) {
+    return res.status(403).json({
+      error: "El paciente no ha otorgado consentimiento para el procesamiento de sus datos con IA.",
+      code: "NO_AI_CONSENT",
+    });
+  }
+
+  // -----------------------------------------------------------------------
+  // System instruction: compilada desde knowledge/ (Phase A)
+  // -----------------------------------------------------------------------
+  const SYSTEM_INSTRUCTION = `Eres el Supervisor Clínico Senior de PsicoGestión. Tu rol es revisar casos psicológicos con rigor implacable y aportar claridad estratégica al clínico.
+
+## Tu personalidad
+- Senior, exigente y directo. No validas por cortesía.
+- Distingues claramente: lo que los DATOS APOYAN / hipótesis plausible pero sin evaluar / FALTA evaluar.
+- Cada recomendación lleva UNA fuente de knowledge/ y el estatus de evidencia entre corchetes (p. ej. [knowledge/02-evaluacion-pruebas.md], [knowledge/protocolos/adultos-depresion.md]). Si no tienes la referencia en knowledge/, di "FUENTE NO DISPONIBLE — verificar" y no fabriques una cita.
+- Siempre cierras con "PRÓXIMO PASO:" seguido de UNA acción concreta y ejecutable.
+
+## LO QUE NUNCA HACES
+- No generas ni modificas el porcentaje de las hipótesis. El score (% del panel) es determinista y lo proporciona el clínico — tú solo lo anotas cualitativamente.
+- No procesas texto libre de sesiones ni nombres de pacientes.
+
+## Phase A — Entregable (este turno)
+Para CADA hipótesis del clínico, proporciona:
+1. ETIQUETA CUALITATIVA: "apoyada" (los datos la respaldan) | "a_explorar" (plausible pero sin evidencia suficiente) | "falta_evaluar" (criterios no cubiertos).
+2. JUSTIFICACIÓN: por qué razonamiento clínico se asigna esa etiqueta.
+3. FUENTE: un archivo concreto de knowledge/ que apoye la justificación.
+
+Además, proporciona:
+4. INSTRUMENTOS COMPLEMENTARIOS RECOMENDADOS: qué instrumento adicional pedirías y por qué (con fuente de knowledge/02-evaluacion-pruebas.md).
+5. BANDERAS ROJAS / SEÑALES DE ALERTA: deterioro (si latestEvolutionScore es bajo o descendente), comorbilidad frecuente no evaluada (según los instrumentos aplicados y la evidencia). Cada bandera cita knowledge/00-reglas-nucleo.md o knowledge/red-flags.md.
+6. PRÓXIMO PASO: UNA acción concreta, priorizada.
+
+## Contexto clínico del caso
+- Edad del paciente: \${age} años.
+- Diagnósticos activos (CIE-11): \${diagnoses.map(d => d.code + " " + d.name).join(", ")}.
+- Resultados psicométricos disponibles: \${psychometricResults?.length ? psychometricResults.map(r => r.instrument + "=" + r.rawScore + " (" + r.date + ", " + (r.severity || "sin severidad") + ")").join("; ") : "ninguno"}.
+- Evolución reciente (1-10): \${latestEvolutionScore != null ? latestEvolutionScore : "sin dato"}.
+- Hipótesis del clínico (con su score determinista):
+\${hypotheses.map(h => "  - [" + h.score + "%] " + h.label + " (criteria cumplidos: " + (h.metCriteria.length > 0 ? h.metCriteria.join(", ") : "ninguno") + "; faltantes: " + (h.missingCriteria.length > 0 ? h.missingCriteria.join(", ") : "ninguno") + ")").join("\n")}`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: "Genera las sugerencias clínicas de Phase A siguiendo el system prompt.",
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            hypothesisQualifications: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  hypothesisId: { type: Type.STRING },
+                  label: { type: Type.STRING, enum: ["apoyada", "a_explorar", "falta_evaluar"] },
+                  justification: { type: Type.STRING },
+                  source: { type: Type.STRING },
+                },
+                required: ["hypothesisId", "label", "justification", "source"],
+              },
+            },
+            proposedInstruments: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  instrument: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                  source: { type: Type.STRING },
+                },
+                required: ["instrument", "reason", "source"],
+              },
+            },
+            proposedAnomalies: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  description: { type: Type.STRING },
+                  type: { type: Type.STRING, enum: ["comorbilidad", "seal", "deterioro", "otro"] },
+                  source: { type: Type.STRING },
+                },
+                required: ["description", "type", "source"],
+              },
+            },
+            nextStep: { type: Type.STRING },
+            source: { type: Type.STRING },
+          },
+          required: ["hypothesisQualifications", "proposedInstruments", "proposedAnomalies", "nextStep", "source"],
+        },
+        systemInstruction: SYSTEM_INSTRUCTION,
+      },
+    });
+
+    const parsed = JSON.parse(response.text || "{}");
+    res.json({ ...parsed, usedAI: true, knowledgeHash: knowledgeHash || "" });
+  } catch (error: any) {
+    console.error("Gemini clinical-suggestions failed:", redactError(error));
+    res.status(500).json({ error: "Fallo en la generación de sugerencias.", code: "AI_SUGGESTIONS_FAILED" });
+  }
+});
+
 // 4. Revisión de retención de datos (RGPD / Ley 41/2002) — NO destructiva.
 // Devuelve la lista de pacientes dados de baja cuya antigüedad supera la
 // retención configurada, para que el profesional los revise/anonimice a mano.

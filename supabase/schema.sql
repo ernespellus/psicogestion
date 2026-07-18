@@ -391,6 +391,29 @@ create table if not exists audit_logs (
 create index if not exists idx_audit_owner on audit_logs(owner_id, timestamp desc);
 
 -- =============================================================================
+-- SUGGESTION FEEDBACK — retroalimentación del clínico sobre sugerencias IA (PSI-22)
+-- =============================================================================
+create table if not exists suggestion_feedback (
+  id           text primary key,
+  owner_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  patient_id   text not null,
+  -- Hash de la sugerencia original para trazabilidad (no es FK, es traceability).
+  suggestion_hash text not null,
+  -- Qué tipo de elemento se valora.
+  target_type  text not null check (target_type in (
+    'hypothesis_qualification','proposed_instrument','proposed_anomaly','next_step'
+  )),
+  -- Id del elemento concreto (hipótesis, instrumento, anomalía).
+  target_id    text not null,
+  verdict      text not null check (verdict in ('aceptado','descartado')),
+  -- Razón o corrección del clínico (alimenta PSI-46).
+  reason       text,
+  timestamp    timestamptz not null default now()
+);
+create index if not exists idx_sf_owner on suggestion_feedback(owner_id, timestamp desc);
+create index if not exists idx_sf_patient on suggestion_feedback(owner_id, patient_id);
+
+-- =============================================================================
 -- ROW LEVEL SECURITY — el dueño sólo ve y modifica lo suyo
 -- =============================================================================
 do $$
@@ -398,7 +421,8 @@ declare t text;
 begin
   foreach t in array array[
     'app_settings','patients','session_notes','appointments','invoices',
-    'reports','templates','notifications','genograms','audit_logs','portal_tokens'
+    'reports','templates','notifications','genograms','audit_logs','portal_tokens',
+    'suggestion_feedback'
   ] loop
     execute format('alter table %I enable row level security;', t);
     execute format('drop policy if exists owner_all on %I;', t);
@@ -428,6 +452,8 @@ create policy owner_all on genograms
 create policy owner_all on audit_logs
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 create policy owner_all on portal_tokens
+  for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy owner_all on suggestion_feedback
   for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 
 -- =============================================================================

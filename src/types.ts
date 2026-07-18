@@ -272,6 +272,67 @@ export interface AuditLogEntry {
   details: string;
 }
 
+// =============================================================================
+// Clinical Supervisor AI suggestions (PSI-22)
+// =============================================================================
+
+/** Etiqueta cualitativa que la IA asigna a cada hipótesis del score determinista (ADR-15). */
+export type HypothesisQualificationLabel = "apoyada" | "a_explorar" | "falta_evaluar";
+
+/** Anotación cualitativa de la IA sobre una hipótesis existente (ADR-15).
+ *  El % NUNCA cambia: es siempre el del score determinista de PSI-21. */
+export interface HypothesisQualification {
+  hypothesisId: string;
+  label: HypothesisQualificationLabel;
+  justification: string;
+  source: string;
+}
+
+/** Instrumento complementario propuesto por la IA para la batería actual. */
+export interface ProposedInstrument {
+  instrument: string;
+  reason: string;
+  source: string;
+}
+
+/** Anomalía o comorbilidad detectada por la IA. */
+export interface ProposedAnomaly {
+  description: string;
+  type: "comorbilidad" | "seal" | "deterioro" | "otro";
+  source: string;
+}
+
+/** Resultado de `/api/gemini/clinical-suggestions` (Phase A). */
+export interface ClinicalSuggestionsResponse {
+  /** Anotaciones cualitativas sobre las hipótesis enviadas (ADR-15).
+   *  Incluye todas las hypotheses del request, cada una anotada. */
+  hypothesisQualifications: HypothesisQualification[];
+  /** Instrumentos complementarios recomendados con justificación y cita. */
+  proposedInstruments: ProposedInstrument[];
+  /** Anomalías/comorbilidades detectadas con justificación y cita. */
+  proposedAnomalies: ProposedAnomaly[];
+  /** Siguiente paso sugerido (una sola acción concreta). */
+  nextStep: string;
+  source: string;
+}
+
+/** Feedback del clínico sobre las sugerencias del Supervisor IA (alimenta PSI-46).
+ *  Se persiste en `suggestion_feedback` (local + sync). */
+export interface SuggestionFeedback {
+  id: string;
+  patientId: string;
+  /** Id de la sugerencia original devuelta por la IA (para trazabilidad). */
+  suggestionHash: string;
+  /** Cuál de las sugerencias específicas se valora (null = sugerencia global/nextStep). */
+  targetType: "hypothesis_qualification" | "proposed_instrument" | "proposed_anomaly" | "next_step";
+  targetId: string;
+  /** "aceptado" | "descartado". */
+  verdict: "aceptado" | "descartado";
+  /** Razón o corrección del clínico (alimenta PSI-46). */
+  reason?: string;
+  timestamp: string;
+}
+
 export interface InvoiceItem {
   description: string;
   quantity: number;

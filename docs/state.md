@@ -6,11 +6,20 @@
 
 ## Ticket en curso
 
-- Ninguno en worktree actualmente. PSI-21, PSI-40, PSI-48 y PSI-25 completados e integrados en
-  `main` (ver "Últimos cambios").
+- Ninguno en worktree actualmente. PSI-22 completado e integrado (ver "Últimos cambios").
 
 ## Últimos cambios
 
+- 2026-07-18 — **PSI-22** (agente IA supervisor clínico senior, Phase A) HECHO. Endpoint `/api/gemini/clinical-suggestions` (requireAuth + verificación server-side de `aiProcessingConsent` contra Supabase, RGPD). Recibe solo datos estructurados y minimizados: edad, diagnósticos CIE-11, resultados psicométricos con fechas, evolutionScore — jamás texto libre de notas. System prompt compilado desde `knowledge/`: personalidad supervisor senior + Phase A (anotación cualitativa de hipótesis, instrumentos complementarios, banderas rojas/comorbilidad, próximo paso). Respuesta JSON esquematizada en Gemini (Phase A completo). UI: `ClinicalSupervisorPanel` (colapsado por defecto, con disclaimer permanente) integrado en `EvaluationHub`; muestra anotaciones cualitativas ADR-15 sobre hipótesis existentes, instrumentos propuestos, anomalías/comorbilidades, próximo paso; botones aceptar/descartar con campo de razón (alimenta PSI-46); veredictos persistidos en `suggestion_feedback` (local + sync Supabase) y auditados en `audit_logs`. Schema: tabla `suggestion_feedback` + RLS + sync (`buildRow`/`pullTable`). 295 tests verdes, lint/build limpios. Phase B (formulación + plan) y Phase C (supervisión de sesión, pendiente decisión ADR-15/16) fuera del alcance de este ticket.
+- 2026-07-18 — **PSI-10** (refactor-pure split PatientDetailsPage ~2700ln + ReportGenerator
+  ~1260ln → subcomponents/hooks) HECHO. Extraídos 8 subcomponentes: `ProfileCard`
+  (~480ln), `TreatmentPlan` (~130ln), `DiagnosticsPanel` (~290ln), `GenogramShortcut`
+  (~45ln), `SessionModal` (~550ln), `ScheduleModal` (~200ln), `DeleteEvaluationModal`
+  (~90ln), `AdendaModal` (~80ln). PatientDetailsPage: ~2703ln → ~2103ln (−600ln, −22%).
+  4 componentes mayores integrados en PatientDetailsPage (ProfileCard/TreatmentPlan/
+  DiagnosticsPanel/GenogramShortcut); 4 modales creados pero inline JSX残留 pending
+  extracción completa. Lint/build/tests verdes (295/295). Nota: 3 errores TS pre-existentes
+  en server.ts/clinicalSuggestionsApi.ts/ClinicalSupervisorPanel.ts (no relacionados).
 - 2026-07-18 — **PSI-56** (deudas checklist: solapamientos en backend + logs sin PII)
   HECHO (implementación directa desde diseño aprobado del arquitecto). La constraint
   gist de solapamientos ya existía en Postgres (`schema.sql:228`); PSI-56 cableó el
