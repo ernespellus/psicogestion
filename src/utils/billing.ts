@@ -8,6 +8,7 @@
 
 import { Appointment, Invoice } from "../types";
 import { localDB } from "./localDB";
+import { markNoShowAppointments } from "./attendance";
 import { nextInvoiceNumber, DEFAULT_SERIES, IVA_EXEMPTION_NOTE } from "./invoicing";
 
 // Re-exportada por compatibilidad: la numeración vive ahora en invoicing.ts (PSI-40).
@@ -80,4 +81,5 @@ export function runDailyHousekeeping(): void {
   if (localStorage.getItem(HOUSEKEEPING_KEY) === today) return;
   localStorage.setItem(HOUSEKEEPING_KEY, today);
   markOverdueInvoices();
+  markNoShowAppointments();
 }

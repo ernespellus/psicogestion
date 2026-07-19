@@ -25,6 +25,8 @@ import {
   contactTaskToRow, rowToContactTask,
   referralAuditToRow, rowToReferralAudit,
   emaEntryToRow, rowToEmaEntry,
+  expenseToRow, rowToExpense,
+  sessionPackToRow, rowToSessionPack,
 } from "./mappers";
 
 let syncing = false;
@@ -52,6 +54,14 @@ function buildRow(table: string, id: string, ownerId: string): Record<string, an
     case "invoices": {
       const i = localDB.getInvoices().find(x => x.id === id);
       return i ? { ...invoiceToRow(i), owner_id: ownerId } : null;
+    }
+    case "expenses": {
+      const e = localDB.getExpenses().find(x => x.id === id);
+      return e ? { ...expenseToRow(e), owner_id: ownerId } : null;
+    }
+    case "session_packs": {
+      const p = localDB.getSessionPacks().find(x => x.id === id);
+      return p ? { ...sessionPackToRow(p), owner_id: ownerId } : null;
     }
     case "reports": {
       const r = localDB.getReports().find(x => x.id === id);
@@ -220,6 +230,8 @@ async function pullAll(): Promise<void> {
   await pullTable("contact_tasks", rowToContactTask, t => localDB.saveContactTask(t));
   await pullTable("referral_audit", rowToReferralAudit, a => localDB.saveReferralAuditEntry(a));
   await pullTable("ema_entries", rowToEmaEntry, e => localDB.saveEmaEntry(e));
+  await pullTable("expenses", rowToExpense, e => localDB.saveExpense(e));
+  await pullTable("session_packs", rowToSessionPack, p => localDB.saveSessionPack(p));
   materializeAssessmentResults();
   await reconcileDeletions();
 }
@@ -282,6 +294,8 @@ const RECONCILABLE: { table: string; list: () => { id: string }[]; del: (id: str
   { table: "invoices",      list: () => localDB.getInvoices(),      del: id => localDB.deleteInvoice(id) },
   { table: "reports",       list: () => localDB.getReports(),       del: id => localDB.deleteReport(id) },
   { table: "templates",     list: () => localDB.getTemplates(),     del: id => localDB.deleteTemplate(id) },
+  { table: "expenses",      list: () => localDB.getExpenses(),      del: id => localDB.deleteExpense(id) },
+  { table: "session_packs", list: () => localDB.getSessionPacks(), del: id => localDB.deleteSessionPack(id) },
 ];
 
 async function reconcileDeletions(): Promise<void> {

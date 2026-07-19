@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken, SuggestionFeedback, ContactTask, ReferralAuditEntry, EmaEntry } from "../types";
+import { Patient, SessionNote, Appointment, Invoice, ClinicalReport, ClinicalTemplate, SystemNotification, SecurityConfig, AuditLogEntry, Genogram, AppSettings, PortalToken, SuggestionFeedback, ContactTask, ReferralAuditEntry, EmaEntry, Expense, SessionPack, WaitlistEntry } from "../types";
 
 // Key for storage
 const STORAGE_KEYS = {
@@ -26,6 +26,9 @@ const STORAGE_KEYS = {
   CONTACT_TASKS: "psico_contact_tasks",
   REFERRAL_AUDIT: "psico_referral_audit",
   EMA_ENTRIES: "psico_ema_entries",
+  EXPENSES: "psico_expenses",
+  SESSION_PACKS: "psico_session_packs",
+  WAITLIST: "psico_waitlist",
 };
 
 // Operación pendiente de sincronizar con Supabase (modo offline-first).
@@ -711,6 +714,78 @@ class LocalDB {
     const list = this.getInvoices();
     this.set(STORAGE_KEYS.INVOICES, list.filter(i => i.id !== id));
     this.enqueue("invoices", "delete", id);
+  }
+
+  // --- Expenses CRUD (PSI-43) ---
+  getExpenses(): Expense[] {
+    return this.get<Expense[]>(STORAGE_KEYS.EXPENSES, []);
+  }
+
+  saveExpense(exp: Expense): Expense {
+    const list = this.getExpenses();
+    const idx = list.findIndex(e => e.id === exp.id);
+    if (idx >= 0) {
+      list[idx] = exp;
+    } else {
+      list.push(exp);
+    }
+    this.set(STORAGE_KEYS.EXPENSES, list);
+    this.enqueue("expenses", "upsert", exp.id);
+    return exp;
+  }
+
+  deleteExpense(id: string): void {
+    const list = this.getExpenses();
+    this.set(STORAGE_KEYS.EXPENSES, list.filter(e => e.id !== id));
+    this.enqueue("expenses", "delete", id);
+  }
+
+  // --- Session Packs CRUD (PSI-45) ---
+  getSessionPacks(): SessionPack[] {
+    return this.get<SessionPack[]>(STORAGE_KEYS.SESSION_PACKS, []);
+  }
+
+  saveSessionPack(pack: SessionPack): SessionPack {
+    const list = this.getSessionPacks();
+    const idx = list.findIndex(p => p.id === pack.id);
+    if (idx >= 0) {
+      list[idx] = pack;
+    } else {
+      list.push(pack);
+    }
+    this.set(STORAGE_KEYS.SESSION_PACKS, list);
+    this.enqueue("session_packs", "upsert", pack.id);
+    return pack;
+  }
+
+  deleteSessionPack(id: string): void {
+    const list = this.getSessionPacks();
+    this.set(STORAGE_KEYS.SESSION_PACKS, list.filter(p => p.id !== id));
+    this.enqueue("session_packs", "delete", id);
+  }
+
+  // --- Waitlist CRUD (PSI-49) ---
+  getWaitlist(): WaitlistEntry[] {
+    return this.get<WaitlistEntry[]>(STORAGE_KEYS.WAITLIST, []);
+  }
+
+  saveWaitlistEntry(entry: WaitlistEntry): WaitlistEntry {
+    const list = this.getWaitlist();
+    const idx = list.findIndex(e => e.id === entry.id);
+    if (idx >= 0) {
+      list[idx] = entry;
+    } else {
+      list.push(entry);
+    }
+    this.set(STORAGE_KEYS.WAITLIST, list);
+    this.enqueue("waitlist", "upsert", entry.id);
+    return entry;
+  }
+
+  deleteWaitlistEntry(id: string): void {
+    const list = this.getWaitlist();
+    this.set(STORAGE_KEYS.WAITLIST, list.filter(e => e.id !== id));
+    this.enqueue("waitlist", "delete", id);
   }
 
   // --- Reports CRUD ---

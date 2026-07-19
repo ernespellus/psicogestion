@@ -102,6 +102,7 @@ alter table app_settings add column if not exists work_days            int[] not
 alter table app_settings add column if not exists custom_field_keys    jsonb not null default '["Motivo de Consulta","Antecedentes Médicos","Objetivos Terapéuticos","Historial de Terapias"]'::jsonb;
 -- PSI-27: secuencias de mensajes automatizados (plantillas + configuración)
 alter table app_settings add column if not exists sequences jsonb;
+alter table app_settings add column if not exists calendar_secret text;
 drop trigger if exists trg_app_settings_updated on app_settings;
 create trigger trg_app_settings_updated before update on app_settings
   for each row execute function set_updated_at();
@@ -330,6 +331,81 @@ drop trigger if exists trg_invoices_updated on invoices;
 create trigger trg_invoices_updated before update on invoices
   for each row execute function set_updated_at();
 create index if not exists idx_invoices_owner on invoices(owner_id);
+
+-- =============================================================================
+-- GASTOS DEDUCIBLES (PSI-43)
+-- =============================================================================
+create type expense_category as enum (
+  'consultancy_rent',
+  'collegiate_fee',
+  'rc_insurance',
+  'training_supervision',
+  'autonomous_fee',
+  'software',
+  'material',
+  'travel',
+  'other'
+);
+
+create table if not exists expenses (
+  id              text primary key default gen_random_uuid()::text,
+  owner_id        uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  date            date not null,
+  concept         text not null,
+  category        expense_category not null,
+  amount          numeric(10,2) not null default 0,
+  attachment_path text,
+  attachment_name text,
+  notes           text,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
+);
+drop trigger if exists trg_expenses_updated on expenses;
+create trigger trg_expenses_updated before update on expenses
+  for each row execute function set_updated_at();
+create index if not exists idx_expenses_owner on expenses(owner_id);
+create index if not exists idx_expenses_date on expenses(date);
+
+-- =============================================================================
+-- BONOS DE SESIONES (PSI-45)
+-- =============================================================================
+create table if not exists session_packs (
+  id                 text primary key default gen_random_uuid()::text,
+  owner_id           uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  patient_id         text not null,
+  patient_name       text not null,
+  total_sessions     integer not null check (total_sessions > 0),
+  sessions_remaining  integer not null check (sessions_remaining >= 0 and sessions_remaining <= total_sessions),
+  total_paid         numeric(10,2) not null default 0,
+  purchase_date      date not null,
+  status             text not null default 'active' check (status in ('active', 'exhausted', 'cancelled')),
+  invoice_id         text,
+  expires_at         date,
+  created_at         timestamptz not null default now()
+);
+create index if not exists idx_session_packs_owner on session_packs(owner_id);
+create index if not exists idx_session_packs_patient on session_packs(patient_id);
+
+-- =============================================================================
+-- LISTA DE ESPERA (PSI-49)
+-- =============================================================================
+create table if not exists waitlist (
+  id                  text primary key default gen_random_uuid()::text,
+  owner_id            uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  patient_id          text not null,
+  patient_name        text not null,
+  preferred_days      integer[] not null default '{0,1,2,3,4,5,6}',
+  preferred_hours     integer[] not null default '{}',
+  priority            integer not null default 2 check (priority between 1 and 3),
+  status              text not null default 'waiting' check (status in ('waiting', 'offered', 'accepted', 'expired', 'removed')),
+  last_offer_token_id text,
+  notes               text,
+  meta                jsonb default '{}',
+  created_at          timestamptz not null default now()
+);
+create index if not exists idx_waitlist_owner on waitlist(owner_id);
+create index if not exists idx_waitlist_patient on waitlist(patient_id);
+create index if not exists idx_waitlist_status on waitlist(status);
 
 -- =============================================================================
 -- INFORMES CLÍNICOS

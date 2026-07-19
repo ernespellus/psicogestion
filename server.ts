@@ -68,6 +68,97 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
 });
 
+// ── ICS Calendar Feed (PSI-52) ────────────────────────────────────────────────
+// GET /api/ics/:secret
+// Feed iCal de solo lectura (RFC 5545). Sin PII: título = "Cita HH:MM".
+// El secret se configura en ajustes de la app y se busca en app_settings.
+app.get("/api/ics/:secret", async (req, res) => {
+  const { secret } = req.params;
+  if (!secret) return res.status(401).json({ error: "Secret required" });
+
+  try {
+    // Buscar el owner_id que tiene este secret en app_settings
+    const { data: settings, error: settingsError } = await supabaseAdmin
+      .from("app_settings")
+      .select("owner_id, calendar_secret, clinic_name")
+      .eq("calendar_secret", secret)
+      .single();
+
+    if (settingsError || !settings) {
+      return res.status(401).json({ error: "Invalid or revoked feed secret" });
+    }
+
+    // Obtener citas de los próximos 6 meses para este owner
+    const today = new Date();
+    const sixMonthsLater = new Date(today);
+    sixMonthsLater.setMonth(sixMonthsLater.getMonth() + 6);
+
+    const { data: appointments, error: apptError } = await supabaseAdmin
+      .from("appointments")
+      .select("id, date, time, duration_minutes, status, patient_id")
+      .eq("owner_id", settings.owner_id)
+      .eq("status", "scheduled")
+      .gte("date", today.toISOString().slice(0, 10))
+      .lte("date", sixMonthsLater.toISOString().slice(0, 10))
+      .order("date", { ascending: true })
+      .order("time", { ascending: true });
+
+    if (apptError) {
+      console.error("[ics] Error fetching appointments:", apptError);
+      return res.status(500).json({ error: "Could not fetch appointments" });
+    }
+
+    const clinicName = settings.clinic_name || "Consulta";
+
+    // Construir el VCALENDAR
+    const lines: string[] = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//PsicoGestion//Agenda Clinica//ES",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+    ];
+
+    for (const appt of appointments ?? []) {
+      if (!appt.date || !appt.time) continue;
+      const duration = appt.duration_minutes ?? 50;
+      const dtStart = appt.date.replace(/-/g, "") + "T" + appt.time.replace(":", "") + "00";
+      const dtEnd = (() => {
+        const d = new Date(`${appt.date}T${appt.time}:00`);
+        d.setMinutes(d.getMinutes() + duration);
+        const p = (n: number) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`;
+      })();
+      const dtstamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+
+      lines.push(
+        "BEGIN:VEVENT",
+        `UID:${appt.id}@psicogestion-ics`,
+        `DTSTAMP:${dtstamp}`,
+        `DTSTART:${dtStart}`,
+        `DTEND:${dtEnd}`,
+        `SUMMARY:${escapeIcsText(`Cita ${appt.time}`)}`,
+        `DESCRIPTION:${escapeIcsText("PsicoGestión – detalle en la app")}`,
+        "STATUS:CONFIRMED",
+        "END:VEVENT",
+      );
+    }
+
+    lines.push("END:VCALENDAR");
+    res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("Content-Disposition", `inline; filename=\"agenda-${settings.owner_id.slice(0, 8)}.ics\"`);
+    res.send(lines.join("\r\n"));
+  } catch (err) {
+    console.error("[ics] Unexpected error:", redactError(err));
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+function escapeIcsText(text: string): string {
+  return text.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+}
+
 // 2. Gemini Psychological Report Generator Endpoint
 app.post("/api/gemini/generate-report", requireAuth, async (req, res) => {
   const { patientName, patientCustomFields, sessionNotes, reportType, context, aiConsent } = req.body;
@@ -1503,6 +1594,132 @@ async function runNoShowSweep(): Promise<void> {
 }
 
 /**
+ * Barra citas canceladas que coincidan con preferencias de pacientes en espera
+ * y les envía una oferta automática (PSI-49).
+ */
+async function runWaitlistSweep(): Promise<void> {
+  if (!supabaseAdmin) return;
+  try {
+    const now = Date.now();
+    const cutoff = new Date(now + 7 * 24 * 3600_000).toISOString().split("T")[0]; // slots en los próximos 7 días
+
+    // Citas canceladas en el futuro próximo (huecos disponibles)
+    const { data: slots, error: slotsErr } = await supabaseAdmin
+      .from("appointments")
+      .select("id, owner_id, date, time, duration_minutes")
+      .eq("status", "canceled")
+      .gte("date", new Date().toISOString().split("T")[0])
+      .lte("date", cutoff);
+    if (slotsErr || !slots?.length) return;
+
+    for (const slot of slots) {
+      // Pacientes en espera whose preferences match this slot
+      const slotDay = new Date(`${slot.date}T${slot.time || "00:00"}:00`).getDay();
+      const slotHour = parseInt((slot.time || "09").split(":")[0], 10);
+
+      // Obtener waitlist entries para este owner
+      const { data: waitlist, error: wlErr } = await supabaseAdmin
+        .from("waitlist")
+        .select("*")
+        .eq("owner_id", slot.owner_id)
+        .eq("status", "waiting")
+        .order("priority", { ascending: true })
+        .limit(10);
+      if (wlErr || !waitlist?.length) continue;
+
+      for (const entry of waitlist) {
+        const meta = (entry.meta ?? {}) as any;
+        const prefDays: number[] = meta.preferredDays ?? [0, 1, 2, 3, 4, 5, 6];
+        const prefHours: number[] = meta.preferredHours ?? [];
+
+        if (!prefDays.includes(slotDay)) continue;
+        if (prefHours.length > 0 && !prefHours.includes(slotHour)) continue;
+
+        // Encontrado un match — crear oferta
+        const token = generatePortalTokenSecret();
+        const { data: settings } = await supabaseAdmin
+          .from("app_settings")
+          .select("clinic_name")
+          .eq("user_id", slot.owner_id)
+          .maybeSingle();
+
+        // Guardar token con meta
+        await supabaseAdmin.from("portal_tokens").insert({
+          token,
+          owner_id: slot.owner_id,
+          patient_id: entry.patient_id,
+          purpose: "waitlist_offer",
+          expires_at: new Date(now + 4 * 3600_000).toISOString(), // 4h
+          meta: {
+            appointmentId: slot.id,
+            slotDate: slot.date,
+            slotTime: slot.time,
+            durationMinutes: slot.duration_minutes,
+            patientName: entry.patient_name,
+            clinicName: settings?.clinic_name ?? "",
+          },
+        });
+
+        // Actualizar estado del waitlist entry
+        await supabaseAdmin
+          .from("waitlist")
+          .update({ status: "offered", last_offer_token_id: token })
+          .eq("id", entry.id);
+
+        // Enviar notificación al paciente
+        const patient = await (
+          await import("@supabase/supabase-js")
+        ).createClient(
+          supabaseUrl!,
+          supabaseServiceKey!,
+          { auth: { persistSession: false } },
+        );
+        const { data: p } = await patient
+          .from("patients")
+          .select("id, name, email, phone, notification_consent")
+          .eq("id", entry.patient_id)
+          .maybeSingle();
+        if (!p) continue;
+
+        const offerLink = `${process.env.PUBLIC_URL ?? "https://psicogestion.app"}/p/waitlist-offer/${token}`;
+        const fecha = new Date(`${slot.date}T${slot.time || "00:00"}:00`).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+        let message = `¡Hola ${p.name}! Tenemos un hueco disponible el ${fecha} a las ${slot.time}. ¿Quieres apuntarte? Accede aquí para aceptarlo (caduca en 4 horas): ${offerLink}`;
+        let status: "sent" | "simulated" | "failed" | "blocked_no_consent" = "blocked_no_consent";
+
+        if (p.notification_consent === true && p.phone) {
+          try {
+            const r = await sendWhatsAppTwilio(p.phone, message);
+            status = r.status;
+          } catch (err: any) {
+            status = "failed";
+            console.error("[waitlist] fallo whatsapp:", err.message);
+          }
+        } else if (p.notification_consent !== true) {
+          status = "blocked_no_consent";
+        }
+
+        await supabaseAdmin.from("notifications").insert({
+          id: `wl-${entry.id}-${slot.id}`,
+          owner_id: slot.owner_id,
+          recipient_type: "patient",
+          recipient_name: p.name,
+          message: `Oferta de cita enviada a ${p.name} para el ${slot.date} ${slot.time} (${status}).`,
+          type: "waitlist_offer",
+          channel: "whatsapp",
+          status,
+          date: new Date().toISOString(),
+        });
+
+        // Solo ofrecemos al primer match por slot
+        break;
+      }
+    }
+  } catch (err: any) {
+    console.error("[waitlist] barrido fallido:", redactError(err));
+  }
+}
+
+/**
  * Barra pacientes inactivos cuyo periodo de seguimiento ha transcurrido
  * y envía el mensaje de reactivación si hay consentimiento y no se ha enviado
  * para ese periodo de meses.
@@ -1727,6 +1944,7 @@ async function runSequenceSweep(): Promise<void> {
     runNoShowSweep(),
     runReactivationSweep(),
     runFirstAppointmentSweep(),
+    runWaitlistSweep(),
   ]);
 }
 
@@ -1763,6 +1981,109 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
+
+// =============================================================================
+// Portal: Waitlist offer acceptance (PSI-49)
+// =============================================================================
+
+/** GET /api/portal/waitlist-offer/:token — consulta el estado de una oferta. */
+app.get("/api/portal/waitlist-offer/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  try {
+    const { data: row, error: lookupErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, purpose, expires_at, used_at, meta")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (lookupErr) throw lookupErr;
+
+    const state = classifyToken(row, Date.now());
+    if (state !== "valid" || !row || row.purpose !== "waitlist_offer") {
+      return res.json({ state: state === "valid" ? "not_found" : state });
+    }
+
+    // Meta contiene: appointmentId, slotDate, slotTime, patientName, clinicName
+    const meta = (row.meta as any) ?? {};
+    res.json({
+      state: "valid",
+      patientName: meta.patientName ?? "",
+      slotDate: meta.slotDate ?? "",
+      slotTime: meta.slotTime ?? "",
+      clinicName: meta.clinicName ?? "",
+    });
+  } catch (err: any) {
+    console.error("[waitlist-offer GET]", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** POST /api/portal/waitlist-offer/:token — acepta la oferta de cita. */
+app.post("/api/portal/waitlist-offer/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  try {
+    const { data: row, error: lookupErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, purpose, expires_at, used_at, meta")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (lookupErr) throw lookupErr;
+
+    const state = classifyToken(row, Date.now());
+    if (state !== "valid" || !row || row.purpose !== "waitlist_offer") {
+      return res.json({ state: "expired" });
+    }
+
+    const meta = (row.meta as any) ?? {};
+    const { appointmentId, slotDate, slotTime, durationMinutes } = meta;
+    if (!appointmentId || !slotDate || !slotTime) {
+      return res.status(400).json({ error: "Metadatos de oferta incompletos" });
+    }
+
+    // Verificar que la cita original sigue cancelada y disponible
+    const { data: existing, error: appErr } = await supabaseAdmin
+      .from("appointments")
+      .select("id, status")
+      .eq("id", appointmentId)
+      .maybeSingle();
+    if (appErr) throw appErr;
+
+    if (!existing) {
+      return res.status(404).json({ error: "Cita no encontrada" });
+    }
+
+    if (existing.status !== "canceled") {
+      return res.json({ state: "taken", message: "Este horario ya no está disponible. Por favor, contacta con la consulta." });
+    }
+
+    // Reservar la cita: cambiar status a scheduled, asignar paciente
+    const { error: updateErr } = await supabaseAdmin
+      .from("appointments")
+      .update({
+        status: "scheduled",
+        patient_id: row.patient_id,
+        patient_name: meta.patientName ?? "",
+        reminder_sent: false,
+      })
+      .eq("id", appointmentId);
+    if (updateErr) throw updateErr;
+
+    // Marcar token como usado
+    await supabaseAdmin
+      .from("portal_tokens")
+      .update({ used_at: new Date().toISOString() })
+      .eq("id", row.id);
+
+    res.json({ state: "accepted", message: "¡Cita confirmada! Te esperamos el " + slotDate + " a las " + slotTime + "." });
+  } catch (err: any) {
+    console.error("[waitlist-offer POST]", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
     // Portal del paciente (PSI-25): también antes del catch-all del SPA principal.

@@ -21,6 +21,10 @@ import {
   Moon,
   Sun,
   Rows3,
+  Receipt,
+  Wallet,
+  ChartBar,
+  Settings,
 } from "lucide-react";
 import EncryptedDataGate from "./components/EncryptedDataGate";
 import SyncStatusBadge from "./components/SyncStatusBadge";
@@ -33,7 +37,10 @@ const DashboardView = lazy(() => import("./components/DashboardView"));
 const PatientManager = lazy(() => import("./components/PatientManager"));
 const ProfessionalAgenda = lazy(() => import("./components/ProfessionalAgenda"));
 const BillingManager = lazy(() => import("./components/BillingManager"));
+const ExpensesManager = lazy(() => import("./components/ExpensesManager"));
+const FinanceDashboard = lazy(() => import("./components/FinanceDashboard"));
 const ReportGenerator = lazy(() => import("./components/ReportGenerator"));
+const SettingsView = lazy(() => import("./components/SettingsView"));
 import { localDB } from "./utils/localDB";
 import { runDailyHousekeeping, toISODateLocal } from "./utils/billing";
 import { isEvaluationOverdue, sortPendingEvaluations } from "./utils/evaluations";
@@ -294,7 +301,10 @@ export default function App() {
     { id: "patients", label: "Pacientes", icon: Users },
     { id: "agenda", label: "Agenda", icon: Calendar },
     { id: "billing", label: "Facturas", icon: DollarSign },
+    { id: "expenses", label: "Gastos", icon: Receipt },
+    { id: "finance", label: "Finanzas", icon: ChartBar },
     { id: "reports", label: "Informes IA", icon: FileText },
+    { id: "settings", label: "Ajustes", icon: Settings },
   ];
 
   return (
@@ -505,9 +515,16 @@ export default function App() {
           {activeTab === "billing" && (
             <BillingManager />
           )}
+          {activeTab === "expenses" && (
+            <ExpensesManager />
+          )}
+          {activeTab === "finance" && (
+            <FinanceDashboard />
+          )}
           {activeTab === "reports" && (
             <ReportGenerator cryptoKey={cryptoKey} masterKey={masterKey} />
           )}
+          {activeTab === "settings" && <SettingsView />}
           </Suspense>
         </main>
       </div>

@@ -608,15 +608,124 @@ export interface AppSettings {
   customFieldKeys?: string[];
   // Secuencias de mensaje automatizadas (PSI-27).
   sequences?: SequenceSettings;
+  // Secret para el feed iCal de la agenda (PSI-52). Sin él, el endpoint no existe.
+  calendarSecret?: string;
+  // Fecha ISO del último backup local cifrado (PSI-53).
+  lastBackupAt?: string;
+  // Días entre recordatorios de backup (PSI-53). Default: 7.
+  backupReminderDays?: number;
+  // Tasa IRPF para reserva fiscal (PSI-42). Default: 20.
+  taxReserveRate?: number;
+  // Email del gestor / gestoría para envío del paquete trimestral (PSI-44).
+  gestorEmail?: string;
 }
 
 export const RETENTION_MIN_YEARS = 5;
 export const RETENTION_MAX_YEARS = 25;
 
 // Security Configuration
+export interface Expense {
+  id: string;
+  date: string; // ISO date YYYY-MM-DD
+  concept: string;
+  category: ExpenseCategory;
+  amount: number; // €
+  // Ruta al justificante en localStorage (base64, opcional).
+  attachmentPath?: string;
+  // Nombre del archivo original para mostrar en UI.
+  attachmentName?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ExpenseCategory =
+  | "consultancy_rent"       // Alquiler de consulta
+  | "collegiate_fee"          // Cuota de colegiación
+  | "rc_insurance"            // Seguro RC profesional
+  | "training_supervision"    // Formación / supervisión
+  | "autonomous_fee"         // Cuota de autónomos
+  | "software"               // Software y suscripciones
+  | "material"               // Material de oficina y clínica
+  | "travel"                 // Desplazamientos profesionales
+  | "other";                 // Otros gastos deducibles
+
+export const EXPENSE_CATEGORIES: { value: ExpenseCategory; label: string; deductableNote?: string }[] = [
+  { value: "consultancy_rent",     label: "Alquiler de consulta",         deductableNote: "Deducible si es exclusivo de la actividad." },
+  { value: "collegiate_fee",       label: "Cuota de colegiación",          deductableNote: "Deducible al 100%." },
+  { value: "rc_insurance",         label: "Seguro RC profesional",         deductableNote: "Deducible al 100%." },
+  { value: "training_supervision", label: "Formación y supervisión",     deductableNote: "Deducible. La supervisión clínica, en particular." },
+  { value: "autonomous_fee",       label: "Cuota de autónomos",            deductableNote: "Deducible. La base imparable, no." },
+  { value: "software",             label: "Software y suscripciones",      deductableNote: "Deducible si son para la actividad." },
+  { value: "material",            label: "Material de oficina y clínica", deductableNote: "Deducible." },
+  { value: "travel",               label: "Desplazamientos",               deductableNote: "Con matices — consultar con el gestor." },
+  { value: "other",               label: "Otros",                         deductableNote: undefined },
+];
+
 export interface SecurityConfig {
   salt: string;
   passphraseHash?: string; // Used to locally verify key, but actually just checking decrypt of dummy data is safer!
   dummyEncryptedText?: string; // Encrypted "VERIFIED" to check if password is correct
   dummyIv?: string;
+}
+
+// =============================================================================
+// Session Packs — Bono de sesiones (PSI-45)
+// =============================================================================
+
+export type SessionPackStatus = "active" | "exhausted" | "cancelled";
+
+export interface SessionPack {
+  id: string;
+  patientId: string;
+  patientName: string;
+  /** Número de sesiones compradas (5 o 10). */
+  totalSessions: number;
+  /** Sesiones restantes. */
+  sessionsRemaining: number;
+  /** Precio pagado (€). */
+  totalPaid: number;
+  purchaseDate: string; // ISO date
+  status: SessionPackStatus;
+  // ID de la factura asociada (si se facturó)
+  invoiceId?: string;
+  // Fecha de caducidad (opcional, 12 meses por defecto)
+  expiresAt?: string;
+  createdAt: string;
+}
+
+// =============================================================================
+// Waiting List — PSI-49
+// =============================================================================
+
+export type WaitlistStatus = "waiting" | "offered" | "accepted" | "expired" | "removed";
+
+export interface WaitlistEntry {
+  id: string;
+  patientId: string;
+  patientName: string;
+  /** Días preferidos (0=domingo … 6=sábado). */
+  preferredDays: number[];
+  /** Horas preferidas (0-23). */
+  preferredHours: number[];
+  priority: number; // 1=alta, 2=media, 3=baja
+  status: WaitlistStatus;
+  /** Token de la última oferta enviada (para rastrear). */
+  lastOfferTokenId?: string;
+  /** Cuándo se creó la entrada. */
+  createdAt: string;
+  /** Notas internas del profesional. */
+  notes?: string;
+}
+
+// =============================================================================
+// Patient Intake — PSI-50
+// =============================================================================
+
+export interface PatientIntakeData {
+  phone?: string;
+  dni?: string;
+  dateOfBirth?: string;
+  reasonForConsultation?: string;
+  notificationConsent?: boolean;
 }

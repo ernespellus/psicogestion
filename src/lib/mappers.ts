@@ -10,14 +10,14 @@ import {
   Patient, SessionNote, Appointment, Invoice, ClinicalReport,
   ClinicalTemplate, SystemNotification, Genogram, AuditLogEntry, PortalToken,
   SuggestionFeedback, AppSettings, SequenceSettings, ContactTask, ReferralAuditEntry,
-  EmaEntry,
+  EmaEntry, Expense, ExpenseCategory, SessionPack,
 } from "../types";
 
 export type SyncTable =
   | "patients" | "session_notes" | "appointments" | "invoices"
   | "reports" | "templates" | "notifications" | "genograms" | "audit_logs"
   | "portal_tokens" | "suggestion_feedback" | "contact_tasks" | "referral_audit"
-  | "ema_entries";
+  | "ema_entries" | "expenses" | "session_packs";
 
 // --- Patients ---------------------------------------------------------------
 export const patientToRow = (p: Patient) => ({
@@ -192,6 +192,61 @@ export const rowToInvoice = (r: any): Invoice => ({
   rectificationReason: r.rectification_reason ?? undefined,
   legalNote: r.legal_note ?? undefined,
   withholdingRate: r.withholding_rate != null ? Number(r.withholding_rate) : undefined,
+});
+
+// --- Expenses (PSI-43) -------------------------------------------------------
+
+export const expenseToRow = (e: Expense) => ({
+  id: e.id,
+  date: e.date,
+  concept: e.concept,
+  category: e.category,
+  amount: e.amount,
+  attachment_path: e.attachmentPath || null,
+  attachment_name: e.attachmentName || null,
+  notes: e.notes || null,
+});
+
+export const rowToExpense = (r: any): Expense => ({
+  id: r.id,
+  date: r.date ? String(r.date) : "",
+  concept: r.concept ?? "",
+  category: r.category as ExpenseCategory,
+  amount: Number(r.amount ?? 0),
+  attachmentPath: r.attachment_path ?? undefined,
+  attachmentName: r.attachment_name ?? undefined,
+  notes: r.notes ?? undefined,
+  createdAt: r.created_at ?? "",
+  updatedAt: r.updated_at ?? "",
+});
+
+// --- Session Packs (PSI-45) --------------------------------------------------
+
+export const sessionPackToRow = (p: SessionPack) => ({
+  id: p.id,
+  patient_id: p.patientId,
+  patient_name: p.patientName,
+  total_sessions: p.totalSessions,
+  sessions_remaining: p.sessionsRemaining,
+  total_paid: p.totalPaid,
+  purchase_date: p.purchaseDate,
+  status: p.status,
+  invoice_id: p.invoiceId ?? null,
+  expires_at: p.expiresAt ?? null,
+});
+
+export const rowToSessionPack = (r: any): SessionPack => ({
+  id: r.id,
+  patientId: r.patient_id ?? "",
+  patientName: r.patient_name ?? "",
+  totalSessions: Number(r.total_sessions ?? 0),
+  sessionsRemaining: Number(r.sessions_remaining ?? 0),
+  totalPaid: Number(r.total_paid ?? 0),
+  purchaseDate: r.purchase_date ?? "",
+  status: (r.status as SessionPack["status"]) ?? "active",
+  invoiceId: r.invoice_id ?? undefined,
+  expiresAt: r.expires_at ?? undefined,
+  createdAt: r.created_at ?? "",
 });
 
 // --- Reports ----------------------------------------------------------------

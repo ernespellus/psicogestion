@@ -9,6 +9,8 @@ import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
+import { SnippetExtension } from "../utils/snippetExtension";
+import { DEFAULT_SNIPPETS } from "../utils/snippets";
 import { TableHeader } from "@tiptap/extension-table-header";
 import mammoth from "mammoth";
 import { jsPDF } from "jspdf";
@@ -244,6 +246,7 @@ export default function TipTapReportEditor() {
       TableRow,
       TableHeader,
       TableCell,
+      SnippetExtension(DEFAULT_SNIPPETS),
     ],
     content: DEFAULT_TEMPLATE,
     editorProps: {

@@ -31,6 +31,8 @@ import { Patient, Appointment, Invoice, SystemNotification, SessionNote } from "
 import { deriveKey, encryptText, decryptText, generateSalt } from "../utils/crypto";
 import { isCountableForTotals } from "../utils/invoicing";
 import MasterKeyRotationModal from "./MasterKeyRotationModal";
+import IcalFeedSettings from "./IcalFeedSettings";
+import BackupReminder, { markBackupDone } from "./BackupReminder";
 
 interface DashboardViewProps {
   onNavigate: (tab: string, arg?: string) => void;
@@ -138,6 +140,7 @@ export default function DashboardView({ onNavigate, masterKey, onKeyRotated }: D
         type: "success",
         message: "¡Copia de seguridad generada y descargada con éxito de forma 100% segura!"
       });
+      markBackupDone();
     } catch (err: any) {
       setBackupStatus({
         type: "error",
@@ -324,6 +327,9 @@ export default function DashboardView({ onNavigate, masterKey, onKeyRotated }: D
 
   return (
     <div className="space-y-4 font-sans">
+      {/* Backup Reminder (PSI-53) */}
+      <BackupReminder onOpenBackup={() => setBackupModalOpen(true)} />
+
       {/* Upper Status Bar */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-1.5 border-b border-slate-200 dark:border-slate-800/80">
         <div>
@@ -692,6 +698,11 @@ export default function DashboardView({ onNavigate, masterKey, onKeyRotated }: D
         onClose={() => setKeyRotationOpen(false)}
         onRotated={(k, p) => { onKeyRotated?.(k, p); }}
       />
+
+      {/* Feed iCal (PSI-52) */}
+      <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-900">
+        <IcalFeedSettings />
+      </div>
 
       {/* Retención de datos Modal */}
       {retentionModalOpen && (

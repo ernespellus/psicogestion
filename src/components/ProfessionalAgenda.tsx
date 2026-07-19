@@ -33,6 +33,7 @@ import {
   ClipboardList,
   Play,
   Copy,
+  Users,
 } from "lucide-react";
 import { localDB } from "../utils/localDB";
 import { Appointment, Patient, SessionNote } from "../types";
@@ -45,6 +46,7 @@ import VoiceSchedulerAssistant from "./VoiceSchedulerAssistant";
 import MiniMonthCalendar from "./MiniMonthCalendar";
 import SessionBriefing from "./SessionBriefing";
 import SessionTimer from "./SessionTimer";
+import WaitlistManager from "./WaitlistManager";
 
 interface ProfessionalAgendaProps {
   cryptoKey: CryptoKey | null;
@@ -81,7 +83,7 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const [viewMode, setViewMode] = useState<"day" | "week">("day");
+  const [viewMode, setViewMode] = useState<"day" | "week" | "waitlist">("day");
   const [now, setNow] = useState(new Date());
 
   // Ajustes de la consulta: horario laboral y duración por defecto.
@@ -616,6 +618,12 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
             >
               <LayoutGrid className="h-3.5 w-3.5" /> Semana
             </button>
+            <button
+              onClick={() => setViewMode("waitlist")}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${viewMode === "waitlist" ? "bg-white dark:bg-slate-700 text-teal-600 dark:text-teal-300 shadow-sm" : "text-slate-500"}`}
+            >
+              <Users className="h-3.5 w-3.5" /> Espera
+            </button>
           </div>
 
           <button
@@ -861,6 +869,13 @@ export default function ProfessionalAgenda({ cryptoKey }: ProfessionalAgendaProp
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* Vista de Lista de Espera (PSI-49) */}
+      {viewMode === "waitlist" && (
+        <div className="flex-1 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md rounded-2xl border border-white/20 dark:border-slate-800/50 shadow-sm overflow-hidden">
+          <WaitlistManager />
         </div>
       )}
 

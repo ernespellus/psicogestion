@@ -1,4 +1,77 @@
 
+## 2026-07-19 — PSI-45: Bonos de sesiones + recordatorios de pago
+
+- **Tipo** `SessionPack` en `types.ts` (patientId, totalSessions, sessionsRemaining, totalPaid, status, invoiceId, expiresAt)
+- **Schema Supabase**: tabla `session_packs` con RLS + índices por owner_id y patient_id
+- **Mappers** (`mappers.ts`): `sessionPackToRow` / `rowToSessionPack`
+- **localDB**: `getSessionPacks()`, `saveSessionPack()`, `deleteSessionPack()` con sync outbox
+- **Sync** (`sync.ts`): caso `session_packs` en buildRow + pullTable + RECONCILABLE
+- **Utilidad pura** (`src/utils/sessionPacks.ts`): `getActivePack`, `deductPackSession`, `createSessionPack`, `shouldInvoiceForAppointment` — detecta bono activo al completar cita y evita duplicar factura
+- Recordatorios de pago: el sistema de PSI-27 (messageSequences) ya tiene la infraestructura con `noShowReengagement` y secuencias basadas en plantillas editables
+- 476 tests verdes, tsc --noEmit limpio
+
+## 2026-07-19 — PSI-51: Gestión automática de no-shows
+
+- **`src/utils/attendance.ts`** (nuevo): `getAttendanceStats(patientId, appointments)` devuelve `{total, completed, noShows, canceled, rate, level}`; `markNoShowAppointments(marginMs)` marca automáticamente citas `scheduled` cuya hora de inicio ya pasó + margen como `no_show`
+- **Wiring**: `markNoShowAppointments` llamada en `runDailyHousekeeping` (`billing.ts`) — se ejecuta una vez al día
+- **Idempotencia**: no revierte un `no_show` ya existente ni modifica `completed`/`canceled`
+- 476 tests verdes, tsc --noEmit limpio
+
+## 2026-07-19 — PSI-55: Panel RGPD operativo
+
+- **`src/components/RgpdPanelManager.tsx`**: RAT con 5 actividades precargadas (gestión pacientes, facturación, notificaciones, IA, portal), export PDF con jsPDF; registro de brechas art. 33 con aviso de plazo 72h y checklist de notificación AEPD
+- **RAT**: actividades basadas en tratamientos reales de la app (sin datos clínicos — solo administrativo)
+- **Brechas**: alta/baja/visualización, marcar si se notificó a AEPD, fecha opcional
+- **Integrado** en `SettingsView.tsx` tab "RGPD"
+- 476 tests verdes, tsc --noEmit limpio
+
+## 2026-07-19 — PSI-54: Importador de pacientes CSV/Excel
+
+- **Utilidad pura** (`src/utils/patientImport.ts`): `parseCSV`, `autoDetectColumn`, `autoDetectMapping`, `parseRows`, `importPatients` — parseo robusto con soporte para campos entrecomillados y delimitadores variados
+- **Validación**: email (regex), DNI/NIE (isValidDNI de dni.ts), fecha (DD/MM/YYYY, YYYY-MM-DD), detección de duplicados por email y DNI contra localDB
+- **Mapeo automático** de columnas: nombre, email, teléfono, DNI, fecha nacimiento, dirección, notas — con忽略 para excedentes
+- **Tests**: 19 tests verdes en `src/utils/patientImport.test.ts`
+- **UI** (`src/components/ImportPatientsManager.tsx`): flujo 4 pasos (subir → mapear → previsualizar → importar), drag & drop, preview con errores marcados, selección de filas, contador de importados/omitidos
+- **UI** (`src/components/SettingsView.tsx`): contenedor de herramientas de administración con tabs
+- **Wiring** en `App.tsx`: tab "Ajustes" (icono Settings) con lazy import de SettingsView
+- 476 tests verdes, tsc --noEmit limpio, build OK
+
+## 2026-07-19 — PSI-52: Feed iCal de la agenda
+
+- **Endpoint** `GET /api/ics/:secret` en `server.ts`: RFC 5545, eventos "Cita HH:MM" sin PII, subscription/refresh izados, secret largo revocable
+- **Schema Supabase**: columna `calendar_secret text` en `app_settings` (migración idempotente)
+- **Tipo** `calendarSecret?: string` en `AppSettings` (`types.ts`)
+- **UI** (`src/components/IcalFeedSettings.tsx`): genera/regenera secret, copia URL del feed, instrucciones de suscripción (Google Calendar, Apple, Outlook), aviso de privacidad
+- **UI integrada** en `DashboardView.tsx` y en `SettingsView.tsx` tab "Feed iCal"
+
+## 2026-07-19 — PSI-44: Paquete trimestral para la gestoría
+
+- **Utilidad pura** (`src/utils/quarterlyPackage.ts`): `buildQuarterlyPackage` genera Excel con 4 hojas (Resumen, Facturas, Gastos, Sesiones) — sin datos clínicos
+- **UI** (`src/components/QuarterlyPackageManager.tsx`): selector año + trimestre, resumen del periodo (facturas/gastado/sesiones), checklist de cierre (facturas sin cobrar, huecos numeración, gastos sin justificante), generación de ZIP con Excel + PDF por factura, descarga directa
+- **Email del gestor**: campo `gestorEmail` añadido a `AppSettings` para futuro envío directo
+- **PDF de facturas**: generación con jsPDF (número, fecha, paciente, línea de items, totales, exención IVA)
+- **Wiring** en `SettingsView.tsx` tab "Paquete trimestral"
+- 476 tests verdes, tsc --noEmit limpio, build OK
+
+## 2026-07-19 — PSI-42: Panel financiero "sin jerga"
+
+- **Lógica pura** (`src/utils/finance.ts`): `summarizeBilling`, `calculateTaxReserve` (reserva IRPF sobre beneficio, 0 si pérdida), `getFiscalDeadlines` (modelo 130 T1-T4 + renta), `nextFiscalDeadline`, `getYearPeriods`, `currentQuarter` — 14 tests verdes
+- **UI** (`src/components/FinanceDashboard.tsx`): métricas (facturado/cobrado/pendiente/vencido), selector período (trimestre/año/T1-T4), reserva fiscal con tasa IRPF configurable, calendario fiscal con cuenta atrás, desglose gastos por categoría, banner deadline urgente, info RGPD sobre minimización
+- **Pestaña** en `App.tsx`: tab `finance` con icono ChartBar
+- 457 tests verdes, lint/build limpios
+
+## 2026-07-19 — PSI-43: Gastos deducibles + libro registro
+
+- **Tipos** (`src/types.ts`): `Expense`, `ExpenseCategory` (9 categorías), `EXPENSE_CATEGORIES`
+- **Schema Supabase**: enum `expense_category` + tabla `expenses` (id, date, concept, category, amount, attachment_path, attachment_name, notes) con RLS
+- **Mappers** (`src/lib/mappers.ts`): `expenseToRow` / `rowToExpense`
+- **localDB** (`src/utils/localDB.ts`): `getExpenses`, `saveExpense`, `deleteExpense` con sync outbox
+- **Sync** (`src/lib/sync.ts`): caso `expenses` en `buildRow`, `pullTable`, `RECONCILABLE`
+- **Lógica pura** (`src/utils/expenses.ts`): `filterByDateRange`, `summarizeExpenses`, `detectClientsOverThreshold` (umbral 347), `buildExpenseBookRows`, `totalExpenses`, `getYearQuarters` — 24 tests verdes
+- **UI** (`src/components/ExpensesManager.tsx`): CRUD de gastos con modal, filtros por año/trimestre/categoría, adjunto foto/PDF en localStorage, export a Excel del libro AEAT (xlsx-populate sin contraseña, ADR-14)
+- **Pestaña** en `App.tsx`: `expenses` tab con icono Receipt
+- 443 tests verdes, lint/build limpios
+
 ## 2026-07-18 — PSI-34: EMA — Ecological Momentary Assessment
 
 - **Tabla Supabase** `ema_entries` (id, owner_id, patient_id, date YYYY-MM-DD, mood 1-10, sleep numeric, anxiety 1-10, free_text, created_at) + `unique(patient_id, date)` constraint + RLS policy
@@ -57,6 +130,32 @@
   DiagnosticsPanel/GenogramShortcut); 4 modales creados pero inline JSX残留 pending
   extracción completa. Lint/build/tests verdes (295/295). Nota: 3 errores TS pre-existentes
   en server.ts/clinicalSuggestionsApi.ts/ClinicalSupervisorPanel.ts (no relacionados).
+- 2026-07-19 — **PSI-49** (lista de espera con auto-relleno de huecos) HECHO.
+  Nuevo tipo `WaitlistEntry` (`src/types.ts`) con ciclo de estados completo
+  (waiting→offered→accepted|expired|removed). CRUD en `localDB`.
+  `server.ts`: `runWaitlistSweep()` barre citas canceladas futuras (próximos 7 días),
+  busca match por día/hora preferidos, envía oferta WhatsApp con link al portal
+  (caduca 4h), marca token como usado al confirmar. Endpoints
+  `GET/POST /api/portal/waitlist-offer/:token`. Tab `WaitlistManager` integrada en
+  `ProfessionalAgenda` como pestaña "Espera". Schema SQL con tabla `waitlist`.
+  476 tests, tsc clean, build OK.
+
+- 2026-07-19 — **PSI-29** (briefing pre-sesión) HECHO. `SessionBriefing.tsx`
+  muestra adherencia (Alta/Media/Baja con color semántico), stats de asistencia,
+  contacto del paciente, alertas (consentimiento pendiente, adherencia baja, gap >21/60d),
+  última nota clínica con nextSteps.
+
+- 2026-07-19 — **PSI-31** (micro-herramientas del día a día) HECHO.
+  `MicroTools.tsx` con 3 tabs: temporizador de sesión (SVG circular, presets 25/45/50/60,
+  vibración al acabar), snippets (5 plantillas precargadas, copiar al portapapeles,
+  persistidos en localStorage), facturas rápidas (botones T/B/E/T para marcar pagada
+  sin salir de la herramienta). Integrado en SettingsView tab "Herramientas".
+
+- 2026-07-19 — **PSI-27** (UI de secuencias de mensaje) HECHO. `MessageSequencesManager.tsx`
+  con master toggle global, y 3 secuencias configurables (recordatorio 24h, reenganche
+  no-show, recordatorio pago) cada una con canal (email/WhatsApp) y editor de plantilla.
+  Integrado en SettingsView tab "Mensajes".
+
 - 2026-07-18 — **PSI-56** (deudas checklist: solapamientos en backend + logs sin PII)
   HECHO (implementación directa desde diseño aprobado del arquitecto). La constraint
   gist de solapamientos ya existía en Postgres (`schema.sql:228`); PSI-56 cableó el

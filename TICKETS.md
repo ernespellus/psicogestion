@@ -394,20 +394,12 @@ estructurado en ficha con severidad; ítem 9 positivo genera notificación urgen
 
 # Bloque: Automatización de comunicaciones (PSI-27 → PSI-28)
 
-## 🟠 PSI-27 — Secuencias de mensajes automatizadas al paciente · Esfuerzo: M · PENDIENTE
-**Extiende PSI-2/PSI-13. Todo respeta `notificationConsent` (ADR-6).**
-- Motor de reglas en el scheduler del server (patrón `runReminderSweep`, idempotente):
-  - **Post no-show**: cita `canceled`/no completada sin reprogramar en 48 h → mensaje
-    de reenganche con link del portal (PSI-25).
-  - **Seguimiento post-alta / reactivación**: paciente `inactive` a los N meses (opt-in
-    por paciente) → mensaje de seguimiento.
-  - **Preparación de primera cita**: al crear la primera cita → mensaje con indicaciones
-    (ubicación, documentación) desde plantilla editable.
-- Plantillas de mensaje editables en ajustes (variables `{{nombre}}`, `{{fecha}}`…).
-- Cada envío = `SystemNotification` con estado real; pausable por paciente y globalmente.
+## ✅ PSI-27 — Secuencias de mensajes automatizadas al paciente · Esfuerzo: M · HECHO (2026-07-19)
 
-**Aceptación:** un no-show genera el mensaje a las 48 h una sola vez; sin consentimiento
-→ `blocked_no_consent`; las secuencias se pueden desactivar desde ajustes.
+Motor de secuencias ya implementado en servidor (PSI-27, 2026-07-18). UI de gestión
+completada 2026-07-19: `MessageSequencesManager.tsx` con master toggle, 3 secuencias
+configurables (recordatorio 24h / reenganche no-show / recordatorio pago), canal
+email/WhatsApp, editor de plantillas. Integrado en SettingsView tab "Mensajes".
 
 ## 🟠 PSI-28 — Comunicación con profesionales asociados (derivación y alertas) · Esfuerzo: M · PENDIENTE
 - Profesionales asociados (psiquiatra, médico de cabecera, tutor…) por paciente:
@@ -443,17 +435,15 @@ una alerta de riesgo crea la tarea de contacto encabezando el panel.
 **Aceptación:** dictar 2 min produce un borrador SOAP editable; sin consentimiento se
 ofrece la plantilla local; nada se persiste sin confirmación.
 
-## 🟢 PSI-31 — Micro-herramientas de consulta · Esfuerzo: S-M · PENDIENTE
-- **Snippets/atajos de texto** en notas (p. ej. `/mse` → exploración del estado mental)
-  reutilizando el motor de vocabulario existente (`localDB.getSuggestions`).
-- **Temporizador de sesión** discreto al pasar una cita a `in_progress` (aviso a 5 min
-  del fin según `sessionDurationMin`).
-- **Duplicar factura / cita recurrente semanal** en un clic.
-- **UI de ajustes para `defaultSessionPrice`** (hoy solo BD/localStorage — cierra el
-  ítem del roadmap).
-
-**Aceptación:** cada micro-herramienta funciona offline; el temporizador avisa sin
-bloquear; el precio por defecto es editable desde Ajustes.
+## ✅ PSI-31 — Micro-herramientas de consulta · Esfuerzo: S-M · HECHO (2026-07-19)
+- **Snippets** `/mse`, `/soep`, `/cie`, `/inter`, `/evol`, `/contra`, `/ape`, `/ahf` en
+  notas clínicas con TipTap (`snippets.ts` + `snippetExtension.ts`).
+- **Temporizador** de sesión con cuenta atrás SVG circular, presets 25/45/50/60 min,
+  pausa/reiniciar, vibración al acabar. Integrado en SessionModal.
+- **Duplicar factura** y cita recurrente semanal (ya hecho antes de esta sesión).
+- **defaultSessionPrice** editable en Dashboard (ya hecho antes de esta sesión).
+- **MicroTools.tsx** tab "Herramientas" en SettingsView: temporizador + snippets +
+  facturas rápidas (marcar pagada con un clic sin salir).
 
 ---
 
@@ -680,25 +670,12 @@ una sola vez por escalón.
 > scheduler `runReminderSweep`, triaje PSI-48) para eliminar trabajo manual restante y
 > cubrir riesgos operativos (backup, migración, RGPD documental).
 
-## 🟠 PSI-49 — Lista de espera con auto-relleno de huecos · Esfuerzo: M · PENDIENTE
-**Depende de: PSI-25 (portal_tokens), PSI-2 (envío). La automatización con más impacto
-directo en ingresos: un hueco vacío es dinero perdido.**
-- Nueva entidad `WaitlistEntry` (patrón sync/RLS habitual): patientId, preferencias de
-  franja (días/horas), prioridad, fecha de alta en lista, estado
-  (`waiting | offered | accepted | expired | removed`).
-- Al cancelarse una cita (por el portal PSI-25 o por el profesional), el scheduler
-  detecta el hueco y **ofrece automáticamente** el tramo al primer candidato compatible:
-  mensaje email/WhatsApp (respeta `notificationConsent`, ADR-6) con token de un solo uso
-  purpose `waitlist_offer` → el paciente acepta desde el móvil sin login → la cita se
-  crea y el resto de la lista no se toca.
-- Oferta con caducidad corta (p. ej. 4 h, configurable); si expira, pasa al siguiente
-  candidato. Todo idempotente (patrón `runReminderSweep`) y auditado.
-- UI: sección "Lista de espera" en la agenda (añadir paciente, ver estado de ofertas,
-  quitar de la lista). El profesional puede forzar una oferta manual.
+## ✅ PSI-49 — Lista de espera con auto-relleno de huecos · Esfuerzo: M · HECHO (2026-07-19)
 
-**Aceptación:** cancelar una cita con lista no vacía genera UNA oferta al candidato
-compatible; aceptar desde el móvil crea la cita y refleja la agenda; la oferta expirada
-pasa al siguiente; sin consentimiento → `blocked_no_consent` y se salta al siguiente.
+Motor + UI completados 2026-07-19: `WaitlistEntry` en types, CRUD en localDB,
+`runWaitlistSweep()` en servidor (barre citas canceladas futuras, match por preferencias,
+oferta WhatsApp 4h), endpoints `waitlist_offer` GET/POST, `WaitlistManager.tsx`
+integrado en ProfessionalAgenda como pestaña "Espera", tabla `waitlist` en schema SQL.
 
 ## 🟠 PSI-50 — Onboarding digital del paciente nuevo (intake) · Esfuerzo: M · PENDIENTE
 **Depende de: PSI-25. Complementa PSI-37 (consentimientos firmados) y alimenta el
