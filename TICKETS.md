@@ -529,7 +529,7 @@ función de scoring; nunca se muestra un riesgo sin explicación.
 **Aceptación:** paciente registra desde el móvil sin login; la ficha muestra la serie;
 3 días consecutivos bajo umbral generan aviso.
 
-## 🟠 PSI-35 — Analítica de la propia práctica (práctica deliberada) · Esfuerzo: M · PENDIENTE
+## 🟢 PSI-35 — Analítica de la propia práctica (práctica deliberada) · Esfuerzo: M · ✅ HECHO
 **Depende de: PSI-17, PSI-18. El espejo del terapeuta — nadie se lo enseña.**
 - Vista "Mi práctica" (solo agregados, nunca casos identificables): tamaño del efecto
   pre/post por instrumento y diagnóstico, % de mejora fiable/recuperación (índice de
@@ -541,7 +541,7 @@ función de scoring; nunca se muestra un riesgo sin explicación.
 **Aceptación:** con ≥5 casos cerrados con pre/post, la vista calcula effect size e
 índice Jacobson-Truax correctos (tests con datos conocidos de la literatura).
 
-## 🟢 PSI-36 — Formulación de caso visual (red de síntomas) · Esfuerzo: L · PENDIENTE
+## 🟢 PSI-36 — Formulación de caso visual (red de síntomas) · Esfuerzo: L · ✅ HECHO
 - Editor de **mapa de formulación**: nodos (síntomas, mantenedores, estresores,
   fortalezas) y flechas causales/funcionales — análisis funcional visual, reutilizando
   la infraestructura del genograma (`GenogramWorkspace`).
@@ -565,7 +565,7 @@ exportable a informe.
 **Aceptación:** ciclo completo enviar→firmar→PDF archivado→campo actualizado; la
 revocación deja rastro y desactiva el consentimiento correspondiente.
 
-## 🟢 PSI-38 — Portabilidad, interoperabilidad y contingencia digital · Esfuerzo: M · PENDIENTE
+## 🟢 PSI-38 — Portabilidad, interoperabilidad y contingencia digital · Esfuerzo: M · ✅ HECHO
 - **Export estructurado completo** (JSON documentado + FHIR básico para diagnósticos y
   resultados): portabilidad RGPD real y salida sin fricción hacia otro software — la
   ausencia de *lock-in* como bandera.
@@ -578,7 +578,7 @@ revocación deja rastro y desactiva el consentimiento correspondiente.
 **Aceptación:** export→borrar caché→import = estado idéntico (test de ida y vuelta);
 el paquete de contingencia se genera y descifra con la clave del designado.
 
-## 🟢 PSI-39 — Psicoeducación personalizada por diagnóstico · Esfuerzo: S-M · PENDIENTE
+## 🟢 PSI-39 — Psicoeducación personalizada por diagnóstico · Esfuerzo: S-M · ✅ HECHO
 **Depende de: PSI-25. Complemento natural de PSI-23.**
 - Biblioteca local de materiales (markdown/PDF propios del profesional + catálogo
   inicial por diagnóstico CIE-11: qué es el pánico, higiene del sueño, defusión…).
@@ -724,7 +724,7 @@ Motor + UI completados 2026-07-19: `WaitlistEntry` en types, CRUD en localDB,
 oferta WhatsApp 4h), endpoints `waitlist_offer` GET/POST, `WaitlistManager.tsx`
 integrado en ProfessionalAgenda como pestaña "Espera", tabla `waitlist` en schema SQL.
 
-## 🟠 PSI-50 — Onboarding digital del paciente nuevo (intake) · Esfuerzo: M · PENDIENTE
+## 🟠 PSI-50 — Onboarding digital del paciente nuevo (intake) · Esfuerzo: M · ✅ HECHO (parcial)
 **Depende de: PSI-25. Complementa PSI-37 (consentimientos firmados) y alimenta el
 triaje de PSI-48.**
 - Al crear un paciente nuevo (o su primera cita), botón "Enviar formulario de admisión":
