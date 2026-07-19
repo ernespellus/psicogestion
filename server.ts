@@ -606,6 +606,35 @@ function buildPortalLink(token: string): string {
  * explícito porque con service key `auth.uid()` es null y la columna es
  * `not null` (mismo patrón que `runReminderSweep` con `notifications`).
  */
+/** Crea un token de portal de propósito genérico (intake, etc.). */
+async function createPortalTokenGeneral(p: {
+  ownerId: string;
+  patientId: string;
+  purpose: string;
+  meta?: Record<string, unknown>;
+  expiresInMs?: number; // por defecto 14 días
+}): Promise<string | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const token = generatePortalTokenSecret();
+    const expiresAt = new Date(Date.now() + (p.expiresInMs ?? 14 * 24 * 3600_000)).toISOString();
+    const { error } = await supabaseAdmin.from("portal_tokens").insert({
+      id: crypto.randomUUID(),
+      owner_id: p.ownerId,
+      token,
+      patient_id: p.patientId,
+      purpose: p.purpose,
+      meta: p.meta ?? {},
+      expires_at: expiresAt,
+    });
+    if (error) throw error;
+    return token;
+  } catch (err: any) {
+    console.error("[portal] fallo generando token general:", err.message);
+    return null;
+  }
+}
+
 async function createPortalToken(p: {
   ownerId: string;
   patientId: string;
@@ -834,6 +863,78 @@ app.post("/api/portal/assessment", requireAuth, async (req, res) => {
   }
 });
 
+/** POST /api/portal/intake — crea y envía el enlace de intake al paciente (PSI-50). */
+app.post("/api/portal/intake", requireAuth, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  }
+  const { patientId, channel } = req.body ?? {};
+  if (typeof patientId !== "string") {
+    return res.status(400).json({ error: "patientId requerido", code: "BAD_REQUEST" });
+  }
+  try {
+    const { data: patient, error: patientErr } = await supabaseAdmin
+      .from("patients")
+      .select("id, name, phone, email, notification_consent, owner_id")
+      .eq("id", patientId)
+      .eq("owner_id", (req as any).userId)
+      .maybeSingle();
+    if (patientErr || !patient) {
+      return res.status(404).json({ error: "Paciente no encontrado", code: "PATIENT_NOT_FOUND" });
+    }
+
+    const { data: settings } = await supabaseAdmin
+      .from("app_settings")
+      .select("clinic_name")
+      .eq("user_id", (req as any).userId)
+      .maybeSingle();
+
+    const token = await createPortalTokenGeneral({
+      ownerId: patient.owner_id,
+      patientId: patient.id,
+      purpose: "intake",
+      meta: { patientName: patient.name, clinicName: settings?.clinic_name ?? "" },
+      expiresInMs: 14 * 24 * 3600_000,
+    });
+    if (!token) {
+      return res.status(500).json({ error: "Fallo al generar el enlace", code: "TOKEN_CREATE_FAILED" });
+    }
+
+    const intakeLink = `${process.env.PUBLIC_URL ?? "https://psicogestion.app"}/p/intake/${token}`;
+    const message = `¡Hola ${patient.name}! Tu profesional te invita a completar tu perfil antes de la primera sesión. Accede aquí (disponible 14 días): ${intakeLink}`;
+
+    let status: "sent" | "simulated" | "failed" | "blocked_no_consent" = "simulated";
+    if (patient.notification_consent && patient.phone && (channel === "whatsapp" || channel === undefined)) {
+      try {
+        const r = await sendWhatsAppTwilio(patient.phone, message);
+        status = r.status;
+      } catch (err: any) {
+        console.error("[intake] fallo whatsapp:", err.message);
+        status = "failed";
+      }
+    } else if (!patient.notification_consent) {
+      status = "blocked_no_consent";
+    }
+
+    await supabaseAdmin.from("notifications").insert({
+      id: `intake-${patient.id}-${Date.now()}`,
+      owner_id: (req as any).userId,
+      recipient_type: "patient",
+      recipient_name: patient.name,
+      message: `Enlace de intake enviado a ${patient.name}: ${status}`,
+      type: "intake",
+      channel: "whatsapp",
+      status,
+      date: new Date().toISOString(),
+    });
+
+    res.json({ link: intakeLink, status });
+  } catch (err: any) {
+    console.error("[portal] fallo generando token de intake:", err.message);
+    res.status(500).json({ error: "Fallo al generar el enlace", code: "PORTAL_INTAKE_CREATE_FAILED" });
+  }
+});
+
 // (b) Resolver público ligero: distingue el `purpose` de un token sin exponer
 // más datos, para que la página del portal elija qué vista renderizar.
 app.get("/api/portal/token/:token", portalRateLimit, async (req, res) => {
@@ -908,6 +1009,95 @@ app.get("/api/portal/assessment/:token", portalRateLimit, async (req, res) => {
 // se ignora: todo se deriva del token (aislamiento entre pacientes). Orden
 // crítico: validar ANTES del claim atómico para no "quemar" el token con un
 // envío malformado; el claim sigue protegiendo frente al doble envío legítimo.
+// =============================================================================
+// Portal: Patient Intake Wizard (PSI-50)
+// =============================================================================
+
+/** GET /api/portal/intake/:token — consulta estado del token de intake. */
+app.get("/api/portal/intake/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  try {
+    const { data: row, error: lookupErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, purpose, expires_at, used_at, meta")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (lookupErr) throw lookupErr;
+
+    const state = classifyToken(row, Date.now());
+    if (state !== "valid" || !row || row.purpose !== "intake") {
+      return res.json({ state: state === "valid" ? "not_found" : state });
+    }
+
+    const meta = (row.meta as any) ?? {};
+    res.json({ state: "valid", patientName: meta.patientName ?? "", clinicName: meta.clinicName ?? "" });
+  } catch (err: any) {
+    console.error("[intake GET]", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** POST /api/portal/intake/:token —接收患者的intake数据并更新本地数据库。 */
+app.post("/api/portal/intake/:token", portalRateLimit, async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });
+  try {
+    const { data: row, error: lookupErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .select("id, owner_id, patient_id, purpose, expires_at, used_at")
+      .eq("token", req.params.token)
+      .maybeSingle();
+    if (lookupErr) throw lookupErr;
+
+    const preState = classifyToken(row, Date.now());
+    if (preState !== "valid" || !row || row.purpose !== "intake") {
+      return res.json({ state: preState === "valid" ? "not_found" : preState });
+    }
+
+    const { phone, dni, dateOfBirth, reasonForConsultation, notificationConsent } = req.body ?? {};
+
+    // Claim atómico
+    const { data: claimed, error: claimErr } = await supabaseAdmin
+      .from("portal_tokens")
+      .update({ used_at: new Date().toISOString() })
+      .eq("token", req.params.token)
+      .is("used_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .select("id, owner_id, patient_id")
+      .maybeSingle();
+    if (claimErr) throw claimErr;
+
+    if (!claimed) {
+      const { data: freshRow } = await supabaseAdmin
+        .from("portal_tokens")
+        .select("used_at, expires_at")
+        .eq("token", req.params.token)
+        .maybeSingle();
+      const state = classifyToken(freshRow, Date.now());
+      return res.json({ state: state === "valid" ? "used" : state });
+    }
+
+    // Actualizar paciente con datos del intake
+    const updates: Record<string, any> = {};
+    if (phone) updates.phone = phone;
+    if (dni) updates.dni = dni;
+    if (dateOfBirth) updates.date_of_birth = dateOfBirth;
+    if (reasonForConsultation !== undefined) updates.custom_fields = { "Motivo de Consulta": reasonForConsultation };
+    if (notificationConsent !== undefined) updates.notification_consent = notificationConsent;
+
+    if (Object.keys(updates).length > 0) {
+      await supabaseAdmin
+        .from("patients")
+        .update(updates)
+        .eq("id", row.patient_id);
+    }
+
+    res.json({ state: "accepted", message: "Datos recibidos. Tu terapeuta los revisará." });
+  } catch (err: any) {
+    console.error("[intake POST]", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post("/api/portal/assessment/:token", portalRateLimit, async (req, res) => {
   if (!supabaseAdmin) {
     return res.status(503).json({ error: "Supabase no configurado", code: "NO_SUPABASE" });

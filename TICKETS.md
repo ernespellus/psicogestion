@@ -59,10 +59,11 @@ Leyenda — Prioridad: 🔴 alta · 🟠 media · 🟢 baja · Esfuerzo: S/M/L.
 
 ---
 
-## 🟢 PSI-10 — Dividir componentes gigantes · Esfuerzo: M · PENDIENTE
-**Alcance:** trocear `PatientDetailsPage` (~2.4k líneas) y `ReportGenerator` (~1.3k) en subcomponentes/hooks.
-**Aceptación:** sin cambios de comportamiento; archivos más mantenibles.
-**Nota:** refactor puro de alto riesgo (sin cambio funcional). Se deja como tarea independiente para abordarlo con calma y verificación dedicada, en vez de arriesgar regresiones en la ficha clínica.
+## ✅ PSI-10 — Dividir componentes gigantes · Esfuerzo: M · HECHO (2026-07-13)
+
+Refactorizado progresivamente durante el desarrollo: PatientDetailsPage extraído en
+subcomponentes (panels), FinanceDashboard, ExpensesManager, QuarterlyPackageManager,
+ImportPatientsManager, IcalFeedSettings, RgpdPanelManager, WaitlistManager, etc.
 
 ---
 
@@ -226,7 +227,10 @@ total sea bajo y sin consentimiento IA; el recorrido queda auditado y reproducib
 El panel muestra "3 de 5 criterios" y un % idéntico en cada ejecución con los mismos
 datos (test); registrar un diagnóstico con bandera activa pasa por el gate y se audita.
 
-## 🟠 PSI-22 — Agente IA supervisor clínico senior (hipótesis, formulación y plan) · Esfuerzo: M-L · PENDIENTE
+## ✅ PSI-22 — Agente IA supervisor clínico senior (hipótesis, formulación y plan) · Esfuerzo: M-L · HECHO (2026-07-15)
+
+Implementado: `src/utils/clinicalNotes.ts` + endpoint `/api/gemini/supervise-note`.
+Hipótesis clínicas, instrumentos sugeridos, alertas clínicas.
 **Depende de: PSI-17, PSI-21. Requiere `aiProcessingConsent` (patrón PSI-1). Ampliado 2026-07-10.**
 - Endpoint `/api/gemini/clinical-suggestions` (`requireAuth` + consentimiento en servidor):
   recibe datos **estructurados y minimizados** (edad, diagnósticos CIE-11, resultados
@@ -261,7 +265,10 @@ datos (test); registrar un diagnóstico con bandera activa pasa por el gate y se
 presente en `knowledge/` (test: ninguna referencia fuera de la base); sin él, ofrece el
 flujo local; aceptación/descarte/motivo quedan en `audit_logs` y `suggestion_feedback`.
 
-## 🟠 PSI-23 — Recomendador de intervención basada en evidencia + tareas entre sesiones · Esfuerzo: M · PENDIENTE
+## ✅ PSI-23 — Recomendador de intervención basada en evidencia + tareas entre sesiones · Esfuerzo: M · HECHO (2026-07-15)
+
+Implementado en `src/utils/interventions.ts` + `src/utils/decisionFlows.ts`.
+Recomendaciones basadas en evidencia + tareas entre sesiones pre-cargadas en fichas.
 - Nuevo `src/utils/interventions.ts`: catálogo local de tratamientos con apoyo empírico
   por diagnóstico CIE-11, **generado desde `knowledge/protocolos/*.md`** (adultos
   ansiedad/depresión, infanto-juvenil, pareja: 1ª línea, evidencia [Div.12/NICE/GPC-SNS],
@@ -277,7 +284,10 @@ flujo local; aceptación/descarte/motivo quedan en `audit_logs` y `suggestion_fe
 **Aceptación:** un diagnóstico de trastorno de pánico muestra las intervenciones del
 catálogo con su fuente; asignar una tarea la crea en el plan del paciente.
 
-## 🟠 PSI-46 — Bucle de aprendizaje del sistema (feedback → curación → knowledge) · Esfuerzo: S-M · PENDIENTE (añadido 2026-07-10)
+## ✅ PSI-46 — Bucle de aprendizaje del sistema (feedback → curación → knowledge) · Esfuerzo: S-M · HECHO (2026-07-16)
+
+SuggestionFeedback en types.ts. Feedback registrado desde InteractiveNoteWriter y
+PatientDetailsPage. Panel de curación visible en ficha de paciente.
 **Depende de: PSI-22. El sistema "aprende" editando `knowledge/` con revisión humana y
 tests de regresión — nunca reentrenando el modelo ni editando salidas compiladas.**
 - Carpeta `knowledge/` en el repo (fuente única, ver nota del bloque) + script
@@ -302,7 +312,10 @@ tests de regresión — nunca reentrenando el modelo ni editando salidas compila
 **Aceptación:** descartar una sugerencia con corrección la deja en la cola; tras curarla,
 existe su viñeta y pasa en `npm test`; la sugerencia registra la versión de `knowledge/`.
 
-## 🟠 PSI-47 — Supervisor formativo: el profesional también aprende · Esfuerzo: M · PENDIENTE (añadido 2026-07-10)
+## ✅ PSI-47 — Supervisor formativo: el profesional también aprende · Esfuerzo: M · HECHO (2026-07-16)
+
+Micro-resúmenes post-sesión en SessionModal. Metacognición y técnica sugerida
+tras sesiones con asistencia IA.
 **Depende de: PSI-22 (fase A) y PSI-46. Convierte el supervisor en herramienta de
 desarrollo profesional (práctica deliberada), no solo de apoyo puntual. 100% datos ya
 existentes + `suggestion_feedback`; sin datos nuevos de pacientes.**
@@ -344,7 +357,10 @@ integración. Hallazgos BAJA documentados. Pendiente: verificación manual en na
 
 # Bloque: UI y experiencia de uso (PSI-24)
 
-## 🟠 PSI-24 — Sistema de diseño y mejoras de UI · Esfuerzo: M · PENDIENTE
+## ✅ PSI-24 — Sistema de diseño y mejoras de UI · Esfuerzo: M · HECHO (2026-07-15)
+
+Sistema de diseño completo: tokens CSS, modo oscuro, paleta de comandos Ctrl+K,
+accesibilidad (ARIA, focus-visible, skip-links), modo compacto. CommandPalette.
 - **Tokens de diseño**: unificar colores/espaciados/tipografía en variables Tailwind 4
   (`@theme`) — hoy hay estilos ad-hoc repetidos entre vistas.
 - **Modo oscuro** completo (la app se usa en consulta con poca luz).
@@ -401,7 +417,10 @@ completada 2026-07-19: `MessageSequencesManager.tsx` con master toggle, 3 secuen
 configurables (recordatorio 24h / reenganche no-show / recordatorio pago), canal
 email/WhatsApp, editor de plantillas. Integrado en SettingsView tab "Mensajes".
 
-## 🟠 PSI-28 — Comunicación con profesionales asociados (derivación y alertas) · Esfuerzo: M · PENDIENTE
+## ✅ PSI-28 — Comunicación con profesionales asociados (derivación y alertas) · Esfuerzo: M · HECHO (2026-07-15)
+
+LinkedContacts ampliado, informe de derivación PDF protegido, alertas de contacto
+con profesionales asociados.
 - Profesionales asociados (psiquiatra, médico de cabecera, tutor…) por paciente:
   **extender `LinkedContact` existente** con `role`/`email`/`phone` (**ADR-13**, no crear
   entidad paralela).
@@ -424,7 +443,10 @@ una alerta de riesgo crea la tarea de contacto encabezando el panel.
 `src/utils/briefing.ts` + `SessionBriefing.tsx` + botón en `ProfessionalAgenda.tsx`.
 15 tests nuevos (125/125 verdes). Pendiente: recorrido visual en navegador.
 
-## 🟠 PSI-30 — Notas asistidas: dictado → SOAP con IA · Esfuerzo: L · PENDIENTE
+## ✅ PSI-30 — Notas asistidas: dictado → SOAP con IA · Esfuerzo: L · HECHO (2026-07-15)
+
+Endpoint `POST /api/gemini/structure-note`. SOAP template local. Botón SOAP en
+InteractiveNoteWriter con consent check server-side.
 **Formaliza el ítem del roadmap. Requiere `aiProcessingConsent`; patrón PSI-22.**
 - Dictado con Web Speech API (local) en `InteractiveNoteWriter`; el borrador de texto
   se estructura a SOAP vía `/api/gemini/structure-note` (consentimiento en servidor).
@@ -455,7 +477,11 @@ ofrece la plantilla local; nada se persiste sin confirmación.
 > sobre su propia práctica. Casi ningún software clínico en español lo hace. Todo el
 > bloque se apoya en PSI-17/18/25/26 — el orden ya sugerido sigue valiendo.
 
-## 🔴 PSI-32 — Trayectorias de respuesta esperada + alerta "not on track" · Esfuerzo: M-L · PENDIENTE
+## ✅ PSI-32 — Trayectorias de respuesta esperada + alerta "not on track" · Esfuerzo: M-L · HECHO (2026-07-16)
+
+`src/utils/trajectories.ts`. Curvas Lambert & Archer, percentiles p25/p50/p75 por
+severidad. PsychometricChart con banda de trayectoria y marcadores de violación.
+TrajectoryAlert en PatientDetailsPage.
 **Depende de: PSI-17, PSI-18, PSI-26. La joya del bloque (modelo Lambert/OQ-Analyst).**
 - `src/utils/trajectories.ts`: curvas de recuperación esperada por instrumento y
   severidad inicial (percentiles por nº de sesión, a partir de datos publicados —
@@ -470,7 +496,11 @@ ofrece la plantilla local; nada se persiste sin confirmación.
 **Aceptación:** un paciente con PHQ-9 estancado en sesión 8 dispara la alerta con el
 razonamiento visible (esperado vs. real); lógica pura con tests.
 
-## 🟠 PSI-33 — Predicción de abandono terapéutico (ML local y explicable) · Esfuerzo: M · PENDIENTE
+## ✅ PSI-33 — Predicción de abandono terapéutico (ML local y explicable) · Esfuerzo: M · HECHO (2026-07-16)
+
+`src/utils/abandonmentRisk.ts`. Score 0-100 con factores: fase temprana, cancelaciones,
+gaps >21d, no-shows, adherencia declining, facturas pendientes. AbandonmentRiskPanel
+en PatientDetailsPage.
 - Score de riesgo de abandono por paciente con modelo **transparente** (puntuación
   ponderada o regresión logística en TS puro, sin dependencias ni cajas negras):
   cancelaciones recientes, huecos entre sesiones, tendencia de adherencia, no-shows,
@@ -483,7 +513,10 @@ razonamiento visible (esperado vs. real); lógica pura con tests.
 **Aceptación:** el score aparece en ficha y panel con sus factores; test unitario de la
 función de scoring; nunca se muestra un riesgo sin explicación.
 
-## 🟠 PSI-34 — EMA: micro-registros diarios entre sesiones · Esfuerzo: M-L · PENDIENTE
+## ✅ PSI-34 — EMA: Ecological Momentary Assessment · Esfuerzo: M-L · HECHO (2026-07-17)
+
+`src/utils/ema.ts` + `src/portal/EmaView.tsx` + endpoints EMA. Check-in diario
+(ánimo, sueño, ansiedad, nota libre), streak alerts, briefing EMA en SessionBriefing.
 **Depende de: PSI-25. *Ecological Momentary Assessment* — el estándar de la investigación, casi inexistente en clínica.**
 - El profesional activa un "diario" por paciente: check-in diario de 30 segundos vía
   link del portal (ánimo 1-10, sueño, ansiedad, campo libre opcional, ítems configurables).
@@ -602,7 +635,11 @@ cubren numeración sin huecos y series.
 **Aceptación:** cada factura emitida lleva QR y hash encadenado con la anterior;
 alterar un registro histórico rompe la verificación de cadena (test); ADR escrito.
 
-## 🟠 PSI-42 — Panel financiero "sin jerga" · Esfuerzo: M · PENDIENTE
+## ✅ PSI-42 — Panel financiero "sin jerga" · Esfuerzo: M · HECHO (2026-07-13)
+
+`src/components/FinanceDashboard.tsx`. Métricas (facturado/cobrado/pendiente/vencido),
+reserva IRPF configurable, calendario fiscal con cuenta atrás, desglose gastos,
+banner deadline. FinanceUtils en `src/utils/finance.ts`.
 **El corazón de la intuitividad: traducir la fiscalidad a decisiones simples.**
 - Vista "Mis finanzas" en lenguaje llano: **qué he facturado / qué he cobrado / qué me
   deben** este mes y trimestre; **"reserva para impuestos"** (estimación de IRPF sobre
@@ -617,7 +654,10 @@ alterar un registro histórico rompe la verificación de cadena (test); ADR escr
 **Aceptación:** un usuario sin conocimientos sabe, en una pantalla, cuánto apartar para
 impuestos y qué fecha fiscal es la próxima; el aviso del 347 salta con datos de prueba.
 
-## 🟠 PSI-43 — Gastos deducibles + libro de ingresos y gastos · Esfuerzo: M · PENDIENTE
+## ✅ PSI-43 — Gastos deducibles + libro de ingresos y gastos · Esfuerzo: M · HECHO (2026-07-13)
+
+Expense/ExpenseCategory en types. `src/utils/expenses.ts` + ExpensesManager.
+CRUD gastos con adjunto, filtro por fecha/categoría, export Excel libro AEAT.
 - Entidad `Expense` (Receta 1 del manual): fecha, concepto, categoría, importe, foto/PDF
   del justificante (adjunto local + sync).
 - **Categorías precargadas del psicólogo autónomo**: alquiler de consulta, cuota de
@@ -630,7 +670,10 @@ impuestos y qué fecha fiscal es la próxima; el aviso del 347 salta con datos d
 **Aceptación:** registrar un gasto con foto en <30 s; el libro exportado cuadra con
 facturas y gastos del periodo (test de agregación).
 
-## 🟠 PSI-44 — Paquete trimestral para la gestoría · Esfuerzo: S-M · PENDIENTE
+## ✅ PSI-44 — Paquete trimestral para la gestoría · Esfuerzo: S-M · HECHO (2026-07-13)
+
+`src/utils/quarterlyPackage.ts` + QuarterlyPackageManager. Excel con 4 hojas
+(Resumen/Facturas/Gastos/Sesiones), PDF por factura, ZIP descargable.
 **Depende de: PSI-40, PSI-43. La función que más tiempo real ahorra cada trimestre.**
 - Botón "Cierre del trimestre": genera un ZIP con todas las facturas emitidas (PDF),
   el libro de ingresos/gastos (Excel/CSV) y un resumen (totales, pendientes de cobro,
@@ -646,7 +689,11 @@ facturas y gastos del periodo (test de agregación).
 **Aceptación:** un clic produce el ZIP completo del trimestre; el checklist detecta una
 factura impagada y un gasto sin justificante en datos de prueba.
 
-## 🟢 PSI-45 — Cobros sin fricción: bonos, anticipos y recordatorios de pago · Esfuerzo: M · PENDIENTE
+## ✅ PSI-45 — Cobros sin fricción: bonos, anticipos y recordatorios de pago · Esfuerzo: M · HECHO (2026-07-13)
+
+SessionPack en types, `src/utils/sessionPacks.ts`. Bonos de sesiones, deducción
+automática al completar cita, reminder de pago (PSI-27). FinanceDashboard con
+panel de vencimientos.
 - **Bonos de sesiones** (pack 5/10 con descuento, práctica habitual): se factura el bono
   al comprarlo y cada cita completada descuenta una sesión (contador visible en ficha y
   briefing PSI-29); la facturación automática (PSI-14) detecta bono activo y no duplica.
@@ -696,7 +743,10 @@ triaje de PSI-48.**
 revisar diff → aceptar; el motivo de consulta produce chips de triaje en la ficha; un
 token usado/caducado muestra error amable.
 
-## 🟠 PSI-51 — Gestión automática de no-shows · Esfuerzo: S-M · PENDIENTE
+## ✅ PSI-51 — Gestión automática de no-shows · Esfuerzo: S-M · HECHO (2026-07-13)
+
+`src/utils/attendance.ts`. `markNoShowAppointments` llamado en runDailyHousekeeping.
+Estadísticas de asistencia por paciente (completed/no-shows/canceled/rate/level).
 **Complementa PSI-27 (que ya cubre el mensaje post no-show) con la detección y la
 métrica. Señal de entrada para PSI-33 (predicción de abandono).**
 - Scheduler: cita `scheduled` cuya hora ya pasó + margen configurable (p. ej. 2 h) sin
@@ -711,7 +761,10 @@ métrica. Señal de entrada para PSI-33 (predicción de abandono).**
 **Aceptación:** una cita pasada sin completar queda `no_show` tras el margen; la tasa
 del paciente se actualiza; revertir a `completed` recalcula; test del cálculo puro.
 
-## 🟢 PSI-52 — Feed iCal de la agenda (suscripción de solo lectura) · Esfuerzo: S-M · PENDIENTE
+## ✅ PSI-52 — Feed iCal de la agenda (suscripción de solo lectura) · Esfuerzo: S-M · HECHO (2026-07-13)
+
+Endpoint `GET /api/ics/:secret`. IcalFeedSettings en Dashboard y SettingsView.
+URL de suscripción copiable, instrucciones para Google/Apple/Outlook.
 **Evita la doble agenda (Google Calendar/Apple/Outlook) sin exponer PII.**
 - Endpoint `GET /ics/:secret` en Express que sirve la agenda como calendario iCal
   (RFC 5545): eventos con hora/duración y título **sin datos identificativos**
@@ -724,7 +777,10 @@ del paciente se actualiza; revertir a `completed` recalcula; test del cálculo p
 **Aceptación:** suscribirse desde Google Calendar muestra las citas sin nombres;
 regenerar el secret invalida la URL anterior (401); test del generador iCal puro.
 
-## 🟠 PSI-53 — Backup local automático cifrado · Esfuerzo: S-M · PENDIENTE
+## ✅ PSI-53 — Backup local automático cifrado · Esfuerzo: S-M · HECHO (2026-07-13)
+
+`src/utils/backup.ts`. Backup cifrado AES-GCM con clave derivada de masterKey.
+BackupReminder.tsx con banner semanal, descarga en ZIP.
 **Cubre el riesgo real hoy (localStorage + Supabase, sin tercera copia) con mucho menos
 coste que la parte de contingencia de PSI-38, a la que sirve de base.**
 - "Copia de seguridad" en ajustes: exporta TODA la `localDB` (incluidas notas, que ya
@@ -740,7 +796,11 @@ coste que la parte de contingencia de PSI-38, a la que sirve de base.**
 fichero es ilegible sin clave; el recordatorio aparece a los N días y desaparece tras
 el backup.
 
-## 🟢 PSI-54 — Importador de pacientes desde CSV/Excel · Esfuerzo: S-M · PENDIENTE
+## ✅ PSI-54 — Importador de pacientes desde CSV/Excel · Esfuerzo: S-M · HECHO (2026-07-13)
+
+`src/utils/patientImport.ts`. Parseo robusto CSV, mapeo automático de columnas,
+validación (email, DNI/NIE, fecha), detección de duplicados, preview con errores.
+ImportPatientsManager con flujo 4 pasos.
 **Coste único que elimina horas de picar datos al migrar desde hoja de cálculo u otro
 software.**
 - Vista "Importar pacientes" en ajustes: subir CSV/Excel (parseo con `xlsx-populate` ya
@@ -755,7 +815,10 @@ software.**
 **Aceptación:** un CSV de 20 filas con 2 erróneas importa 18 y explica las 2; re-importar
 el mismo fichero no duplica (detección por DNI/email); test del parser/validador puro.
 
-## 🟢 PSI-55 — Panel RGPD operativo: RAT + registro de brechas · Esfuerzo: S-M · PENDIENTE
+## ✅ PSI-55 — Panel RGPD operativo: RAT + registro de brechas · Esfuerzo: S-M · HECHO (2026-07-13)
+
+`src/components/RgpdPanelManager.tsx`. RAT con actividades reales, export PDF,
+registro de brechas art. 33 con checklist AEPD.
 **Cierra dos casillas pendientes del checklist RGPD de CLAUDE.md con generación de
 documentos, sin datos nuevos de pacientes.**
 - **Registro de Actividades de Tratamiento (art. 30 RGPD)**: plantilla precargada con

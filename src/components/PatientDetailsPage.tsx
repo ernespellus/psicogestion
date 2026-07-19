@@ -21,7 +21,9 @@ import {
   ShieldAlert,
   Star,
   Target,
-  Phone
+  Phone,
+  BookOpen,
+  Network
 } from "lucide-react";
 import { localDB } from "../utils/localDB";
 import { decryptText } from "../utils/crypto";
@@ -37,6 +39,8 @@ import { getTrajectoryData } from "../utils/trajectories";
 import { CIE11_DIAGNOSES, searchCIE11 } from "../utils/cie11";
 import EvaluationWizard from "./EvaluationWizard";
 import GenogramWorkspace from "./GenogramWorkspace";
+import CaseFormulationNetwork from "./CaseFormulationNetwork";
+import PsychoeducationPanel from "./PsychoeducationPanel";
 import InteractiveNoteWriter from "./InteractiveNoteWriter";
 import InvoicePrintModal from "./patient-details/InvoicePrintModal";
 import ReportPreviewModal from "./patient-details/ReportPreviewModal";
@@ -60,7 +64,7 @@ import ScheduleModal from "./patient-details/ScheduleModal";
 import DeleteEvaluationModal from "./patient-details/DeleteEvaluationModal";
 import AdendaModal from "./patient-details/AdendaModal";
 import { DecisionFlowAssistant, MotivoConsultaTriage, EvaluationHub } from "../features/evaluaciones";
-import { createAssessmentLink } from "../lib/assessmentApi";
+import { createAssessmentLink, sendIntakeLink } from "../lib/assessmentApi";
 
 interface PatientDetailsPageProps {
   patientId: string;
@@ -84,7 +88,7 @@ export default function PatientDetailsPage({
   const [decryptedAddenda, setDecryptedAddenda] = useState<Record<string, string>>({});
 
   // Tab views within patient: "ficha", "evaluacion", "genograma" or "documentos"
-  const [activeSubTab, setActiveSubTab] = useState<"ficha" | "evaluacion" | "genograma" | "documentos">("ficha");
+  const [activeSubTab, setActiveSubTab] = useState<"ficha" | "evaluacion" | "genograma" | "documentos" | "psicoeducacion" | "formulacion">("ficha");
 
   // Document states
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -119,6 +123,8 @@ export default function PatientDetailsPage({
   const [deletingEvaluation, setDeletingEvaluation] = useState<PastEvaluation | null>(null);
   // Envío de escala autoadministrable vía portal (PSI-26): estado del modal.
   const [sendingScale, setSendingScale] = useState<{ instrument: string; link: string | null; loading: boolean; error: string | null } | null>(null);
+  // Envío del formulario de intake al paciente (PSI-50): estado del resultado.
+  const [intakeResult, setIntakeResult] = useState<{ link: string | null; loading: boolean; error: string | null } | null>(null);
   // Asistente de evaluación guiada (PSI-21c): flujo de decisión clínica determinista.
   const [showDecisionFlowAssistant, setShowDecisionFlowAssistant] = useState(false);
   // Triaje de motivo de consulta (PSI-48): flujo + triaje que precargan el asistente
@@ -1021,6 +1027,18 @@ export default function PatientDetailsPage({
     onPatientUpdated();
   };
 
+  // Enviar formulario de intake al paciente (PSI-50)
+  const handleSendIntake = async () => {
+    if (!patient) return;
+    setIntakeResult({ link: null, loading: true, error: null });
+    const result = await sendIntakeLink(patient.id);
+    if (result.ok) {
+      setIntakeResult({ link: result.link ?? null, loading: false, error: null });
+    } else {
+      setIntakeResult({ link: null, loading: false, error: result.error ?? "Error al enviar." });
+    }
+  };
+
   // Save Genogram Data
   const handleSaveGenogram = (gen: Genogram) => {
     localDB.saveGenogram(gen);
@@ -1170,6 +1188,29 @@ export default function PatientDetailsPage({
         </div>
       )}
 
+      {/* Enviar formulario de intake (PSI-50): visible si no se ha completado aún */}
+      {patient.status !== "inactive" && (
+        <div className="print:hidden flex items-center justify-between gap-3 p-2.5 rounded-md text-[11px] border bg-blue-50 dark:bg-blue-950/25 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-900/40">
+          <div>
+            <span className="font-semibold">📋 Formulario de admisión</span>
+            {intakeResult?.link ? (
+              <span className="ml-2 text-green-700 dark:text-green-300">Enlace enviado ✅ — <a href={intakeResult.link} target="_blank" rel="noopener" className="underline">ver enlace</a></span>
+            ) : intakeResult?.error ? (
+              <span className="ml-2 text-red-600">{intakeResult.error}</span>
+            ) : (
+              <span className="ml-2 text-blue-600 dark:text-blue-400">Envía un formulario digital al paciente para que complete sus datos.</span>
+            )}
+          </div>
+          <button
+            onClick={handleSendIntake}
+            disabled={intakeResult?.loading}
+            className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+          >
+            {intakeResult?.loading ? "Enviando…" : "Enviar formulario"}
+          </button>
+        </div>
+      )}
+
       {/* Elegant Sub-Tab Bar switcher */}
       <div className="flex border-b border-slate-200 dark:border-slate-800/80 print:hidden">
         <button
@@ -1215,6 +1256,28 @@ export default function PatientDetailsPage({
         >
           <FolderOpen className="h-3.5 w-3.5" />
           <span>Documentos y PDFs</span>
+        </button>
+        <button
+          onClick={() => setActiveSubTab("psicoeducacion")}
+          className={`px-4 py-2 text-xs font-bold border-b-2 -mb-[1px] transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeSubTab === "psicoeducacion"
+              ? "border-teal-600 text-teal-600 dark:border-teal-400 dark:text-teal-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+          }`}
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          <span>Psicoeducación</span>
+        </button>
+        <button
+          onClick={() => setActiveSubTab("formulacion")}
+          className={`px-4 py-2 text-xs font-bold border-b-2 -mb-[1px] transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeSubTab === "formulacion"
+              ? "border-teal-600 text-teal-600 dark:border-teal-400 dark:text-teal-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+          }`}
+        >
+          <Network className="h-3.5 w-3.5" />
+          <span>Formulación</span>
         </button>
       </div>
 
@@ -1460,6 +1523,14 @@ export default function PatientDetailsPage({
               onBack={() => setActiveSubTab("ficha")}
             />
           )}
+        </div>
+      ) : activeSubTab === "psicoeducacion" ? (
+        <div className="p-4 space-y-4">
+          <PsychoeducationPanel patient={patient} />
+        </div>
+      ) : activeSubTab === "formulacion" ? (
+        <div className="p-4">
+          <CaseFormulationNetwork patient={patient} />
         </div>
       ) : (
         /* Render Documents and PDFs Tab */

@@ -8,8 +8,10 @@ import ImportPatientsManager from "./ImportPatientsManager";
 import QuarterlyPackageManager from "./QuarterlyPackageManager";
 import IcalFeedSettings from "./IcalFeedSettings";
 import RgpdPanelManager from "./RgpdPanelManager";
+import DataPortabilityPanel from "./DataPortabilityPanel";
+import PracticeAnalytics from "./PracticeAnalytics";
 
-type SettingsTab = "import" | "quarterly" | "calendar" | "rgpd";
+type SettingsTab = "import" | "quarterly" | "calendar" | "rgpd" | "portability" | "analytics";
 
 export default function SettingsView() {
   const [tab, setTab] = useState<SettingsTab>("import");
@@ -31,6 +33,8 @@ export default function SettingsView() {
           { id: "quarterly", label: "Paquete trimestral", icon: "📦" },
           { id: "calendar", label: "Feed iCal", icon: "📅" },
           { id: "rgpd", label: "RGPD", icon: "🛡️" },
+          { id: "portability", label: "Portabilidad", icon: "📤" },
+          { id: "analytics", label: "Mi Práctica", icon: "📊" },
         ] as { id: SettingsTab; label: string; icon: string }[]).map(t => (
           <button
             key={t.id}
@@ -57,6 +61,8 @@ export default function SettingsView() {
           </div>
         )}
         {tab === "rgpd" && <RgpdPanelManager />}
+        {tab === "portability" && <DataPortabilityPanel />}
+        {tab === "analytics" && <PracticeAnalytics />}
       </div>
     </div>
   );

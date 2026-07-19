@@ -35,3 +35,29 @@ export async function createAssessmentLink(
     return { ok: false, error: "Fallo de red al generar el enlace." };
   }
 }
+
+export interface SendIntakeResult {
+  ok: boolean;
+  link?: string;
+  status?: string;
+  error?: string;
+}
+
+export async function sendIntakeLink(
+  patientId: string,
+  channel?: string,
+): Promise<SendIntakeResult> {
+  try {
+    const response = await apiFetch("/api/portal/intake", {
+      method: "POST",
+      body: JSON.stringify({ patientId, channel }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return { ok: false, error: body.error || "No se pudo enviar el formulario." };
+    }
+    return { ok: true, link: body.link, status: body.status };
+  } catch {
+    return { ok: false, error: "Fallo de red al enviar el formulario." };
+  }
+}
