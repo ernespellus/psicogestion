@@ -6,7 +6,16 @@ fichero del ticket como prompt, con el repositorio como directorio de trabajo. C
 prompt le obliga a leer primero `00-contexto-proyecto.md` (reglas RGPD, offline-first,
 convenciones y flujo de trabajo).
 
-## Índice (30 tickets pendientes)
+## Tickets de interfaz (cortes en `minimax/cortes/`)
+
+- [T-007 — Armazón, tokens y primitivas](../tickets/T-007-armazon-y-tokens.md)
+  - Corte: [minimax/cortes/T-007.md](T-007.md)
+- [T-009 — CI, accesibilidad e i18n](../tickets/T-009-ci-migraciones-i18n.md)
+  - Corte: [minimax/cortes/T-009.md](T-009.md)
+- [T-013 — Ficha del paciente, pestañas y pantalla de bloqueo](../tickets/T-013-ficha-paciente.md)
+  - Corte: [minimax/cortes/T-013.md](T-013.md)
+
+## Índice tickets PSI (30 pendientes)
 
 - [PSI-10 — Dividir componentes gigantes](PSI-10.md)
 - [PSI-22 — Agente IA supervisor clínico senior (hipótesis, formulación y plan)](PSI-22.md)
