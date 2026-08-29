@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// jsdom no implementa Web Crypto (subtle). Usamos la implementación de Node
-// (globalThis.crypto en Node 20+) para que crypto.ts funcione en los tests.
 import { webcrypto } from "node:crypto";
 
 if (!globalThis.crypto || !globalThis.crypto.subtle) {
@@ -14,3 +12,8 @@ if (!globalThis.crypto || !globalThis.crypto.subtle) {
 if (typeof window !== "undefined" && (!window.crypto || !window.crypto.subtle)) {
   (window as any).crypto = globalThis.crypto;
 }
+
+// Extender expect con los matchers de @testing-library/jest-dom
+import * as matchers from '@testing-library/jest-dom/matchers';
+import { expect } from 'vitest';
+expect.extend(matchers);
