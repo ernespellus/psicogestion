@@ -31,6 +31,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -60,6 +64,11 @@
      necesitan un tono propio que no compita con el ámbar de «atención». */
   --destructive: oklch(0.51 0.17 27);
   --destructive-foreground: oklch(0.98 0.01 88);
+  /* Colores semánticos para piezas de estado */
+  --success: oklch(0.62 0.12 142);
+  --success-foreground: oklch(0.98 0.01 88);
+  --info: oklch(0.65 0.12 165);
+  --info-foreground: oklch(0.98 0.01 88);
   --border: oklch(0.88 0.025 165);
   --input: oklch(0.88 0.025 165);
   --ring: oklch(0.55 0.1 163);

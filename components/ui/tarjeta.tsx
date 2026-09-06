@@ -1,0 +1,16 @@
+import type { ComponentProps } from 'react';
+
+import { cn } from '@/lib/utils';
+
+/**
+ * Contenedor visual básico: tarjeta con borde, fondo de carta y sombra suave.
+ * Sin comportamiento ni estado — solo pintura.
+ */
+export function Tarjeta({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      className={cn('rounded-xl border border-border bg-card shadow-sm', className)}
+      {...props}
+    />
+  );
+}

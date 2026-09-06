@@ -1,4 +1,13 @@
 export { Button } from './button';
+export { Tarjeta } from './tarjeta';
+export { Metrica } from './metrica';
+export { Pildora } from './pildora';
+export { FilaAvatar } from './fila-avatar';
+export { BarraProgreso } from './barra-progreso';
+export { FranjaColor } from './franja-color';
+export { EncabezadoModulo } from './encabezado-modulo';
+export { PanelLateral } from './panel-lateral';
+export { EstadoVacio } from './estado-vacio';
 export { Field } from './field';
 export { Dialogo, DialogoEncabezado, DialogoCuerpo, DialogoPie } from './dialogo';
 export { Menu } from './menu';
