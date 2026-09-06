@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { I18nProvider } from '@/lib/i18n';
 import { DM_Serif_Display, Geist, Geist_Mono } from 'next/font/google';
 
 import './globals.css';
@@ -39,7 +40,9 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       className={`${geistSans.variable} ${geistMono.variable} ${dmSerif.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="bg-background text-foreground flex min-h-full flex-col">{children}</body>
+      <body className="bg-background text-foreground flex min-h-full flex-col">
+        <I18nProvider>{children}</I18nProvider>
+      </body>
     </html>
   );
 }
