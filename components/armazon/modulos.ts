@@ -1,9 +1,6 @@
 import {
   CalendarDays,
-  FileText,
-  LayoutDashboard,
   Settings2,
-  Stethoscope,
   Users,
   WalletCards,
   type LucideIcon,
@@ -18,17 +15,13 @@ export type Modulo = {
 };
 
 /**
- * Los siete módulos del prototipo. Los que aún no tienen ticket integrado se
- * pintan apagados y sin enlace: la navegación enseña el mapa completo del
- * producto sin prometer pantallas que llevarían a un 404.
+ * Los cuatro módulos activos del prototipo tras el ADR-050.
+ * Los que aún no tienen ticket integrado se pintan apagados y sin enlace.
  */
 export const MODULOS: Modulo[] = [
-  { etiqueta: 'Inicio', href: '/inicio', icono: LayoutDashboard, disponible: false },
-  { etiqueta: 'Pacientes', href: '/pacientes', icono: Users, disponible: true },
   { etiqueta: 'Agenda', href: '/agenda', icono: CalendarDays, disponible: false },
-  { etiqueta: 'Clínica', href: '/clinica', icono: FileText, disponible: false },
+  { etiqueta: 'Pacientes', href: '/pacientes', icono: Users, disponible: true },
   { etiqueta: 'Facturación', href: '/facturacion', icono: WalletCards, disponible: false },
-  { etiqueta: 'Usuarios', href: '/usuarios', icono: Stethoscope, disponible: false },
   { etiqueta: 'Ajustes', href: '/ajustes', icono: Settings2, disponible: false },
 ];
 
